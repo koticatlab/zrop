@@ -12,7 +12,7 @@
 mod macos;
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use image::RgbaImage;
@@ -39,13 +39,48 @@ const FOLLOW_INTERVAL: Duration = Duration::from_millis(40);
 /// Tells captures apart, so a cursor-following thread from an earlier
 /// capture stops instead of driving a newer one.
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+/// Set while a capture is being started (between the first check and the
+/// session being stored), so a second trigger in that gap is ignored.
+static STARTING: AtomicBool = AtomicBool::new(false);
 
-fn overlay_label(index: usize) -> String {
-    format!("{OVERLAY_PREFIX}{index}")
+/// Overlay labels name the capture they belong to and their monitor:
+/// `overlay-<session>-<index>`. Windows from an earlier capture that are
+/// still closing can then never be mistaken for the current ones, and the
+/// labels never clash.
+fn overlay_label(session: u64, index: usize) -> String {
+    format!("{OVERLAY_PREFIX}{session}-{index}")
 }
 
-fn overlay_index(label: &str) -> Option<usize> {
-    label.strip_prefix(OVERLAY_PREFIX)?.parse().ok()
+/// The capture and monitor an overlay label stands for.
+fn overlay_index(label: &str) -> Option<(u64, usize)> {
+    let (session, index) = label.strip_prefix(OVERLAY_PREFIX)?.split_once('-')?;
+    Some((session.parse().ok()?, index.parse().ok()?))
+}
+
+impl Session {
+    /// The monitor `label` covers, if it is an overlay of this capture.
+    fn index_of(&self, label: &str) -> Option<usize> {
+        overlay_index(label)
+            .filter(|&(session, _)| session == self.id)
+            .map(|(_, index)| index)
+    }
+}
+
+/// Claim the right to start a capture; `None` while another start holds it.
+fn begin_start() -> Option<StartingGuard> {
+    STARTING
+        .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .ok()
+        .map(|_| StartingGuard)
+}
+
+/// Clears [`STARTING`] when the start attempt that set it ends.
+struct StartingGuard;
+
+impl Drop for StartingGuard {
+    fn drop(&mut self) {
+        STARTING.store(false, Ordering::Release);
+    }
 }
 
 /// A region capture in progress.
@@ -88,8 +123,13 @@ pub struct Pending(Mutex<Option<Session>>);
 /// Start a region capture. Called off the main thread, after the tray menu
 /// has had time to close.
 pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
+    // Only one start at a time: a shortcut and a menu click arriving
+    // together must not both pass the "nothing open" check below.
+    let Some(_starting) = begin_start() else {
+        return Ok(()); // another capture is starting
+    };
     let state = app.state::<Pending>();
-    if state.0.lock().unwrap().is_some() || overlays(app).next().is_some() {
+    if state.0.lock().unwrap().is_some() {
         return Ok(()); // already selecting
     }
 
@@ -116,8 +156,9 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
         for (index, &(x, y, width, height)) in bounds.iter().enumerate() {
-            if let Err(err) = open_overlay(&handle, index, x, y, width, height) {
-                if let Some((_, previous_app)) = close_overlays(&handle) {
+            if let Err(err) = open_overlay(&handle, id, index, x, y, width, height) {
+                // Clean up this capture only, never a newer one.
+                if let Some((_, previous_app)) = close_session(&handle, id) {
                     restore_focus(&handle, previous_app);
                 }
                 crate::report(&handle, Err(format!("无法打开选区窗口：{err}")));
@@ -158,7 +199,7 @@ fn follow_cursor(app: &AppHandle, id: u64, mut current: usize) {
             continue;
         };
         current = target;
-        let label = overlay_label(target);
+        let label = overlay_label(id, target);
         let _ = app.emit_to(label.as_str(), SELECT_SCREEN_EVENT, ());
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
@@ -171,6 +212,7 @@ fn follow_cursor(app: &AppHandle, id: u64, mut current: usize) {
 
 fn open_overlay(
     app: &AppHandle,
+    session: u64,
     index: usize,
     x: i32,
     y: i32,
@@ -181,7 +223,7 @@ fn open_overlay(
     // painted, so the user never sees an empty window flash.
     let window = WebviewWindowBuilder::new(
         app,
-        overlay_label(index),
+        overlay_label(session, index),
         WebviewUrl::App("index.html".into()),
     )
     .title("zrop")
@@ -200,11 +242,11 @@ fn open_overlay(
     #[cfg(target_os = "macos")]
     macos::cover_monitor(&window, x, y, width, height)?;
 
-    // If an overlay goes away on its own, end the whole capture.
+    // If an overlay goes away on its own, end its capture (and only that).
     let handle = app.clone();
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::Destroyed = event
-            && let Some((_, previous_app)) = close_overlays(&handle)
+            && let Some((_, previous_app)) = close_session(&handle, session)
         {
             restore_focus(&handle, previous_app);
         }
@@ -212,10 +254,11 @@ fn open_overlay(
     Ok(())
 }
 
-fn overlays(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> {
+/// The overlay windows of capture `session`.
+fn overlays(app: &AppHandle, session: u64) -> impl Iterator<Item = WebviewWindow> {
     app.webview_windows()
         .into_iter()
-        .filter(|(label, _)| overlay_index(label).is_some())
+        .filter(move |(label, _)| overlay_index(label).is_some_and(|(s, _)| s == session))
         .map(|(_, window)| window)
 }
 
@@ -249,7 +292,10 @@ pub fn serve_frame<R: Runtime>(
             .expect("static response parts are valid")
     };
     let path = request.uri().path();
-    let index = match frame_access(requester, path, origin, tauri::is_dev()) {
+    let state = app.state::<Pending>();
+    let guard = state.0.lock().unwrap();
+    let session = guard.as_ref().map(|s| s.id);
+    let index = match frame_access(requester, session, path, origin, tauri::is_dev()) {
         Ok(index) => index,
         Err(status) => {
             eprintln!("zrop: refused {path} to {requester:?} (origin {origin:?}): {status}");
@@ -257,8 +303,6 @@ pub fn serve_frame<R: Runtime>(
         }
     };
 
-    let state = app.state::<Pending>();
-    let guard = state.0.lock().unwrap();
     let Some(frame) = guard.as_ref().and_then(|session| session.frames.get(index)) else {
         return refuse(StatusCode::NOT_FOUND);
     };
@@ -275,10 +319,11 @@ pub fn serve_frame<R: Runtime>(
 }
 
 /// Decide whether `requester` (a webview label) may read the frame at
-/// `path`, asked from `origin`. Returns the monitor index, or the status to
-/// refuse with.
+/// `path` of the capture in progress (`session`), asked from `origin`.
+/// Returns the monitor index, or the status to refuse with.
 fn frame_access(
     requester: &str,
+    session: Option<u64>,
     path: &str,
     origin: Option<&str>,
     dev: bool,
@@ -288,7 +333,8 @@ fn frame_access(
         .strip_prefix("frame/")
         .and_then(|i| i.parse::<usize>().ok())
         .ok_or(StatusCode::NOT_FOUND)?;
-    if overlay_index(requester) != Some(index) {
+    let session = session.ok_or(StatusCode::NOT_FOUND)?; // the capture has ended
+    if overlay_index(requester) != Some((session, index)) {
         return Err(StatusCode::FORBIDDEN);
     }
     if let Some(origin) = origin {
@@ -314,9 +360,11 @@ pub struct FrameInfo {
 /// Which frame the calling overlay should paint, and its physical size.
 #[tauri::command]
 pub fn region_frame(window: WebviewWindow, state: State<'_, Pending>) -> Result<FrameInfo, String> {
-    let index = overlay_index(window.label()).ok_or("not an overlay window")?;
     let guard = state.0.lock().unwrap();
     let session = guard.as_ref().ok_or("no region capture in progress")?;
+    let index = session
+        .index_of(window.label())
+        .ok_or("not an overlay of this capture")?;
     let frame = session
         .frames
         .get(index)
@@ -334,13 +382,11 @@ pub fn region_frame(window: WebviewWindow, state: State<'_, Pending>) -> Result<
 /// cursor takes keyboard focus; the others appear without taking it.
 #[tauri::command]
 pub fn region_ready(window: WebviewWindow, state: State<'_, Pending>) -> Result<(), String> {
-    let index = overlay_index(window.label());
     let is_cursor_screen = {
         let guard = state.0.lock().unwrap();
         guard
             .as_ref()
-            .map(|s| Some(s.cursor_index) == index)
-            .unwrap_or(false)
+            .is_some_and(|s| s.index_of(window.label()) == Some(s.cursor_index))
     };
     if is_cursor_screen {
         window.show().map_err(|e| e.to_string())?;
@@ -357,16 +403,20 @@ pub fn region_ready(window: WebviewWindow, state: State<'_, Pending>) -> Result<
 /// clears nothing, when another overlay holds annotations.
 #[tauri::command]
 pub fn region_claim(app: AppHandle, window: WebviewWindow, state: State<'_, Pending>) -> bool {
-    let index = overlay_index(window.label());
-    {
+    let session = {
         let guard = state.0.lock().unwrap();
-        if let Some(locked) = guard.as_ref().and_then(|s| s.locked_by)
-            && Some(locked) != index
-        {
+        let Some(session) = guard.as_ref() else {
+            return false;
+        };
+        let Some(index) = session.index_of(window.label()) else {
+            return false; // an overlay of an earlier capture
+        };
+        if session.locked_by.is_some_and(|locked| locked != index) {
             return false;
         }
-    }
-    for other in overlays(&app).filter(|w| w.label() != window.label()) {
+        session.id
+    };
+    for other in overlays(&app, session).filter(|w| w.label() != window.label()) {
         // The payload names the overlay that started the selection, so
         // that one can ignore the event if it ever receives it.
         let _ = other.emit_to(other.label(), CLEAR_EVENT, window.label());
@@ -377,8 +427,8 @@ pub fn region_claim(app: AppHandle, window: WebviewWindow, state: State<'_, Pend
 /// The calling overlay has started annotating: pin the selection to it.
 #[tauri::command]
 pub fn region_lock(window: WebviewWindow, state: State<'_, Pending>) {
-    if let Some(index) = overlay_index(window.label())
-        && let Some(session) = state.0.lock().unwrap().as_mut()
+    if let Some(session) = state.0.lock().unwrap().as_mut()
+        && let Some(index) = session.index_of(window.label())
         && session.locked_by.is_none()
     {
         session.locked_by = Some(index);
@@ -401,12 +451,12 @@ pub fn region_pixel_rect(
     state: State<'_, Pending>,
     selection: Selection,
 ) -> Result<PixelRect, String> {
-    let index = overlay_index(window.label()).ok_or("not an overlay window")?;
     let guard = state.0.lock().unwrap();
-    let frame = guard
-        .as_ref()
-        .and_then(|session| session.frames.get(index))
-        .ok_or("no region capture in progress")?;
+    let session = guard.as_ref().ok_or("no region capture in progress")?;
+    let frame = session
+        .index_of(window.label())
+        .and_then(|index| session.frames.get(index))
+        .ok_or("not an overlay of this capture")?;
     let (x, y, width, height) = to_pixels(&selection, frame.image.width(), frame.image.height())
         .ok_or("empty selection")?;
     Ok(PixelRect {
@@ -426,7 +476,6 @@ pub fn region_set_layer(
     state: State<'_, Pending>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<(), String> {
-    let index = overlay_index(window.label()).ok_or("not an overlay window")?;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected raw RGBA bytes".into());
     };
@@ -442,6 +491,9 @@ pub fn region_set_layer(
         .ok_or("layer size does not match its bytes")?;
     let mut guard = state.0.lock().unwrap();
     let session = guard.as_mut().ok_or("no region capture in progress")?;
+    let index = session
+        .index_of(window.label())
+        .ok_or("not an overlay of this capture")?;
     session.layer = Some((index, layer));
     Ok(())
 }
@@ -476,13 +528,15 @@ pub fn region_finish(
     selection: Selection,
     action: Action,
 ) -> Result<(), String> {
-    let index = overlay_index(window.label()).ok_or("not an overlay window")?;
     // Validate before closing the overlays, so a bad selection leaves the
     // user where they were instead of silently dropping the capture.
-    let (rect, layer) = {
+    let (id, index, rect, layer) = {
         let state = app.state::<Pending>();
         let mut guard = state.0.lock().unwrap();
         let session = guard.as_mut().ok_or("no region capture in progress")?;
+        let index = session
+            .index_of(window.label())
+            .ok_or("not an overlay of this capture")?;
         let frame = session
             .frames
             .get(index)
@@ -494,9 +548,10 @@ pub fn region_finish(
             .take()
             .filter(|(owner, _)| *owner == index)
             .map(|(_, layer)| layer);
-        (rect, layer)
+        (session.id, index, rect, layer)
     };
-    let (mut frames, previous_app) = close_overlays(&app).ok_or("no region capture in progress")?;
+    let (mut frames, previous_app) =
+        close_session(&app, id).ok_or("no region capture in progress")?;
     if index >= frames.len() {
         return Err("no region capture in progress".into());
     }
@@ -537,21 +592,34 @@ pub fn region_finish(
 }
 
 #[tauri::command]
-pub fn region_cancel(app: AppHandle) {
-    if let Some((_, previous_app)) = close_overlays(&app) {
+pub fn region_cancel(app: AppHandle, window: WebviewWindow) {
+    let Some((session, _)) = overlay_index(window.label()) else {
+        return;
+    };
+    if let Some((_, previous_app)) = close_session(&app, session) {
         restore_focus(&app, previous_app);
     }
 }
 
-/// End the capture: close every overlay and hand back the frames that were
-/// being selected from, plus the app to return focus to. `None` when no
-/// capture was in progress (so it is safe to call twice).
-fn close_overlays(app: &AppHandle) -> Option<(Vec<Frame>, PreviousApp)> {
-    let session = app.state::<Pending>().0.lock().unwrap().take();
-    for window in overlays(app) {
+/// End capture `session`: close its overlays and hand back the frames that
+/// were being selected from, plus the app to return focus to. `None` when
+/// that capture is not the one in progress (already ended, or a newer one
+/// has started), in which case the newer capture is left alone. Safe to
+/// call twice.
+fn close_session(app: &AppHandle, session: u64) -> Option<(Vec<Frame>, PreviousApp)> {
+    let ended = {
+        let state = app.state::<Pending>();
+        let mut guard = state.0.lock().unwrap();
+        if guard.as_ref().is_some_and(|s| s.id == session) {
+            guard.take()
+        } else {
+            None
+        }
+    };
+    for window in overlays(app, session) {
         let _ = window.destroy();
     }
-    session.map(|s| (s.frames, s.previous_app))
+    ended.map(|s| (s.frames, s.previous_app))
 }
 
 /// Give focus back to the app the user was in before the overlay.
@@ -630,53 +698,77 @@ mod tests {
     #[test]
     fn only_the_matching_overlay_reads_its_frame() {
         let app = Some("tauri://localhost");
-        assert_eq!(frame_access("overlay-1", "/frame/1", app, false), Ok(1));
+        let now = Some(7); // the capture in progress
+        let access = |requester, path| frame_access(requester, now, path, app, false);
+        assert_eq!(access("overlay-7-1", "/frame/1"), Ok(1));
         // Another overlay, the toast, or no window at all.
         assert_eq!(
-            frame_access("overlay-0", "/frame/1", app, false),
+            access("overlay-7-0", "/frame/1"),
             Err(StatusCode::FORBIDDEN)
         );
+        assert_eq!(access("toast", "/frame/0"), Err(StatusCode::FORBIDDEN));
+        assert_eq!(access("", "/frame/0"), Err(StatusCode::FORBIDDEN));
+        // An overlay left over from an earlier capture.
         assert_eq!(
-            frame_access("toast", "/frame/0", app, false),
-            Err(StatusCode::FORBIDDEN)
-        );
-        assert_eq!(
-            frame_access("", "/frame/0", app, false),
+            access("overlay-6-0", "/frame/0"),
             Err(StatusCode::FORBIDDEN)
         );
         // Unknown paths.
         assert_eq!(
-            frame_access("overlay-0", "/frame/x", app, false),
+            access("overlay-7-0", "/frame/x"),
             Err(StatusCode::NOT_FOUND)
         );
+        assert_eq!(access("overlay-7-0", "/other"), Err(StatusCode::NOT_FOUND));
+        // The capture has ended.
         assert_eq!(
-            frame_access("overlay-0", "/other", app, false),
+            frame_access("overlay-7-0", None, "/frame/0", app, false),
             Err(StatusCode::NOT_FOUND)
         );
     }
 
     #[test]
     fn frames_are_refused_to_unexpected_origins() {
-        let from = |origin| frame_access("overlay-0", "/frame/0", Some(origin), false);
-        assert_eq!(from("https://tauri.localhost"), Ok(0));
-        assert_eq!(from("https://example.com"), Err(StatusCode::FORBIDDEN));
-        assert_eq!(from("null"), Err(StatusCode::FORBIDDEN));
-        // The dev server only counts in development.
-        assert_eq!(from(DEV_ORIGIN), Err(StatusCode::FORBIDDEN));
+        let from = |origin, dev| frame_access("overlay-7-0", Some(7), "/frame/0", origin, dev);
+        assert_eq!(from(Some("https://tauri.localhost"), false), Ok(0));
         assert_eq!(
-            frame_access("overlay-0", "/frame/0", Some(DEV_ORIGIN), true),
-            Ok(0)
+            from(Some("https://example.com"), false),
+            Err(StatusCode::FORBIDDEN)
         );
+        assert_eq!(from(Some("null"), false), Err(StatusCode::FORBIDDEN));
+        // The dev server only counts in development.
+        assert_eq!(from(Some(DEV_ORIGIN), false), Err(StatusCode::FORBIDDEN));
+        assert_eq!(from(Some(DEV_ORIGIN), true), Ok(0));
         // Same-origin requests may send no Origin header at all.
-        assert_eq!(frame_access("overlay-0", "/frame/0", None, false), Ok(0));
+        assert_eq!(from(None, false), Ok(0));
+    }
+
+    #[test]
+    fn only_one_capture_starts_at_a_time() {
+        let first = begin_start().expect("free at first");
+        assert!(begin_start().is_none(), "a second trigger is ignored");
+        // Many triggers at once: exactly one wins while the first is held.
+        let winners = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| begin_start().is_some()))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .filter(|&won| won)
+                .count()
+        });
+        assert_eq!(winners, 0);
+        drop(first);
+        assert!(begin_start().is_some(), "free again once the start is over");
     }
 
     #[test]
     fn overlay_labels_round_trip() {
-        assert_eq!(overlay_index(&overlay_label(0)), Some(0));
-        assert_eq!(overlay_index(&overlay_label(3)), Some(3));
+        assert_eq!(overlay_index(&overlay_label(7, 0)), Some((7, 0)));
+        assert_eq!(overlay_index(&overlay_label(12, 3)), Some((12, 3)));
         assert_eq!(overlay_index("toast"), None);
         assert_eq!(overlay_index("overlay-x"), None);
+        assert_eq!(overlay_index("overlay-1"), None); // the old, session-less form
     }
 
     #[test]
