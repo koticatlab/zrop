@@ -21,4 +21,11 @@ Tasks are tracked in the Mini Projects project `ZROP`. Mini Projects is only the
 
 ## Before a PR
 
-Run `npm run build` and `cargo check`; once there is Rust code, also `cargo clippy` and `cargo test`. Review and merge rules are not defined yet. Ask before opening the first PR.
+Run `npm run build`, and in `src-tauri/` run `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test`. Fix any warnings before opening the PR.
+
+## Pull requests
+
+- Open one PR per ticket, from a branch named `feat/ZROP-n-short-name` (or `fix/`, `docs/`). PR titles follow the commit format above, with the key in the title.
+- When one ticket builds on another that hasn't merged yet, stack its PR on the earlier ticket's branch.
+- The user reviews and merges. Never merge a PR yourself, and never push to `main` directly.
+- Things that can only be checked by hand (tray clicks, the overlay, permission prompts) go in the PR description as a test checklist.
