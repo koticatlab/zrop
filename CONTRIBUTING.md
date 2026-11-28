@@ -31,6 +31,8 @@ Tasks are tracked in the Mini Projects project `ZROP`. Mini Projects is only the
 
 Run `npm run build`, and in `src-tauri/` run `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test`. Fix any warnings before opening the PR.
 
+CI (`.github/workflows/build.yml`) runs the same checks natively on macOS, Windows and Linux, with clippy warnings treated as errors. Code that only builds on macOS fails there.
+
 ## Pull requests
 
 - Open one PR per ticket, from a branch named `feat/ZROP-n-short-name` (or `fix/`, `docs/`). PR titles follow the commit format above, with the key in the title.
