@@ -89,6 +89,7 @@ const hint = document.querySelector<HTMLDivElement>("#hint")!;
 const colorsEl = document.querySelector<HTMLDivElement>("#colors")!;
 const widthsEl = document.querySelector<HTMLDivElement>("#widths")!;
 const undoButton = toolbar.querySelector<HTMLButtonElement>('[data-command="undo"]')!;
+const redoButton = toolbar.querySelector<HTMLButtonElement>('[data-command="redo"]')!;
 
 let frame: FrameInfo | null = null;
 /** Where the current drag started; null when not dragging. */
@@ -107,6 +108,8 @@ let draft: StrokeShape | PenShape | null = null;
 let picked: number | null = null;
 /** Earlier versions of `shapes`, newest last, for undo. */
 const history: Shape[][] = [];
+/** Versions undone, newest last, for redo. Cleared by any new change. */
+const future: Shape[][] = [];
 /** An annotation being dragged to a new place. */
 let moving: {
   index: number;
@@ -262,6 +265,7 @@ function renderMarks(): void {
   if (picked !== null && picked !== editing?.index && shapes[picked]) drawPicked(ctx, shapes[picked]);
   ctx.restore();
   undoButton.disabled = history.length === 0;
+  redoButton.disabled = future.length === 0;
 }
 
 function setTool(next: Tool | null): void {
@@ -341,6 +345,7 @@ function lock(): void {
 /** Remember the annotations as they are now, before changing them. */
 function checkpoint(snapshot: Shape[] = shapes): void {
   history.push(structuredClone(snapshot));
+  future.length = 0; // a new change ends the redo trail
 }
 
 /** Mark the picked annotation with a dashed box (on screen only; it is
@@ -375,7 +380,19 @@ function undo(): void {
   picked = null;
   const previous = history.pop();
   if (!previous) return;
+  future.push(structuredClone(shapes));
   shapes.splice(0, shapes.length, ...previous);
+  renderMarks();
+}
+
+/** Go forward one step again, after an undo. */
+function redo(): void {
+  commitText();
+  picked = null;
+  const next = future.pop();
+  if (!next) return;
+  history.push(structuredClone(shapes));
+  shapes.splice(0, shapes.length, ...next);
   renderMarks();
 }
 
@@ -753,6 +770,7 @@ toolbar.addEventListener("click", (e) => {
   } else if (button.dataset.color) setStyle({ color: button.dataset.color });
   else if (button.dataset.width) setStyle({ width: Number(button.dataset.width) });
   else if (button.dataset.command === "undo") undo();
+  else if (button.dataset.command === "redo") redo();
 });
 
 // Right click clears the selection, or cancels when there is none. Once
@@ -779,7 +797,10 @@ window.addEventListener("keydown", (e) => {
   }
   const command = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
-  if (command && key === "z") {
+  if ((command && key === "z" && e.shiftKey) || (command && key === "y")) {
+    e.preventDefault();
+    redo();
+  } else if (command && key === "z") {
     e.preventDefault();
     undo();
   } else if ((command && key === "c") || e.key === "Enter") {
