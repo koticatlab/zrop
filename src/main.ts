@@ -3,9 +3,15 @@
 //
 // Flow: drag to select -> the selection stays with a toolbar -> 保存 or 复制.
 // Dragging again replaces the selection; Esc cancels.
+//
+// There is one overlay per monitor. Starting a selection on one tells Rust,
+// which clears the selection on all the others.
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
-interface FrameSize {
+interface FrameInfo {
+  /** Which monitor this overlay covers. */
+  index: number;
   width: number;
   height: number;
 }
@@ -25,7 +31,7 @@ const MIN_SIZE = 3;
 const GAP = 8;
 
 // Custom URI schemes are served as http://<scheme>.localhost on Windows.
-const FRAME_URL = navigator.userAgent.includes("Windows")
+const FRAME_BASE = navigator.userAgent.includes("Windows")
   ? "http://zrop.localhost/frame"
   : "zrop://localhost/frame";
 
@@ -34,7 +40,7 @@ const selectionEl = document.querySelector<HTMLDivElement>("#selection")!;
 const sizeEl = document.querySelector<HTMLSpanElement>("#size")!;
 const toolbar = document.querySelector<HTMLDivElement>("#toolbar")!;
 
-let frame: FrameSize | null = null;
+let frame: FrameInfo | null = null;
 /** Where the current drag started; null when not dragging. */
 let anchor: { x: number; y: number } | null = null;
 /** The finished selection waiting for an action; null when there is none. */
@@ -42,8 +48,8 @@ let selected: Rect | null = null;
 let done = false;
 
 async function paintFrame(): Promise<void> {
-  frame = await invoke<FrameSize>("region_frame");
-  const response = await fetch(FRAME_URL);
+  frame = await invoke<FrameInfo>("region_frame");
+  const response = await fetch(`${FRAME_BASE}/${frame.index}`);
   if (!response.ok) throw new Error(`frame: HTTP ${response.status}`);
   const pixels = new Uint8ClampedArray(await response.arrayBuffer());
 
@@ -129,6 +135,12 @@ window.addEventListener("pointerdown", (e) => {
   toolbar.hidden = true;
   anchor = { x: e.clientX, y: e.clientY };
   document.documentElement.setPointerCapture?.(e.pointerId);
+  void invoke("region_claim"); // clear the other screens
+});
+
+// A selection started on another screen.
+void listen("region-clear", () => {
+  if (!done) clearSelection();
 });
 
 window.addEventListener("pointermove", (e) => {
