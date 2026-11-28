@@ -1,8 +1,12 @@
-// Region selection overlay. Rust captures the monitor, opens this page in a
-// hidden borderless window over it, and serves the frozen frame as raw RGBA.
+// Capture overlay. Rust captures the monitors, opens this page in a hidden
+// borderless window over each one, and serves its frozen frame as raw RGBA.
 //
-// Flow: drag to select -> the selection stays with a toolbar -> 保存 or 复制.
-// Dragging again replaces the selection; Esc cancels.
+// Two modes:
+// - region: drag to select -> the selection stays with a toolbar -> 保存 or
+//   复制. Dragging again replaces the selection.
+// - screen: the screen under the cursor is selected whole, and the selection
+//   follows the cursor to whichever screen it moves onto.
+// Esc cancels in both.
 //
 // There is one overlay per monitor. Starting a selection on one tells Rust,
 // which clears the selection on all the others.
@@ -14,6 +18,9 @@ interface FrameInfo {
   index: number;
   width: number;
   height: number;
+  mode: "region" | "screen";
+  /** Whether this is the screen the cursor was on. */
+  active: boolean;
 }
 
 interface Rect {
@@ -39,6 +46,7 @@ const shot = document.querySelector<HTMLCanvasElement>("#shot")!;
 const selectionEl = document.querySelector<HTMLDivElement>("#selection")!;
 const sizeEl = document.querySelector<HTMLSpanElement>("#size")!;
 const toolbar = document.querySelector<HTMLDivElement>("#toolbar")!;
+const hint = document.querySelector<HTMLDivElement>("#hint")!;
 
 let frame: FrameInfo | null = null;
 /** Where the current drag started; null when not dragging. */
@@ -56,7 +64,24 @@ async function paintFrame(): Promise<void> {
   shot.width = frame.width;
   shot.height = frame.height;
   shot.getContext("2d")!.putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
+
+  if (frame.mode === "screen") {
+    hint.textContent = "把鼠标移到这块屏幕即可选择 · Esc 取消";
+    if (frame.active) selectWholeScreen();
+  }
   await invoke("region_ready");
+}
+
+function screenMode(): boolean {
+  return frame?.mode === "screen";
+}
+
+/** Screen mode: select this whole screen and clear the others. */
+function selectWholeScreen(): void {
+  selected = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+  draw(selected);
+  showToolbar(selected);
+  void invoke("region_claim");
 }
 
 function rectBetween(a: { x: number; y: number }, b: { x: number; y: number }): Rect {
@@ -79,6 +104,10 @@ function draw(rect: Rect | null): void {
     height: `${rect.height}px`,
   });
   selectionEl.classList.toggle("near-top", rect.y < 28);
+  selectionEl.classList.toggle(
+    "whole",
+    rect.width >= window.innerWidth && rect.height >= window.innerHeight,
+  );
 
   // Show the size the saved image will have, in physical pixels.
   const scale = frame ? frame.width / window.innerWidth : window.devicePixelRatio;
@@ -94,9 +123,12 @@ function showToolbar(rect: Rect): void {
 
   let top = rect.y + rect.height + GAP; // below
   if (top + height > window.innerHeight - GAP) top = rect.y - height - GAP; // above
-  if (top < GAP) top = rect.y + rect.height - height - GAP; // inside, bottom edge
+  // Inside, near the bottom edge. A whole-screen selection gets it centred.
+  const inside = top < GAP;
+  if (inside) top = rect.y + rect.height - height - GAP * 4;
+  const wholeWidth = rect.width >= window.innerWidth;
 
-  toolbar.style.left = `${left}px`;
+  toolbar.style.left = `${inside && wholeWidth ? (window.innerWidth - width) / 2 : left}px`;
   toolbar.style.top = `${Math.max(GAP, top)}px`;
 }
 
@@ -130,6 +162,10 @@ async function cancel(): Promise<void> {
 window.addEventListener("pointerdown", (e) => {
   if (done || e.button !== 0) return;
   if (toolbar.contains(e.target as Node)) return; // a toolbar click, not a new drag
+  if (screenMode()) {
+    if (!selected) selectWholeScreen();
+    return;
+  }
   // Dragging again replaces the current selection.
   selected = null;
   toolbar.hidden = true;
@@ -147,7 +183,18 @@ void thisWindow.listen<string>("region-clear", (event) => {
   if (!done && event.payload !== thisWindow.label) clearSelection();
 });
 
+// Screen mode: Rust watches the cursor and tells the overlay it moved onto.
+void thisWindow.listen("region-select-screen", () => {
+  if (!done && screenMode() && !selected) selectWholeScreen();
+});
+
 window.addEventListener("pointermove", (e) => {
+  // Screen mode: moving over this screen selects it (Rust also tracks the
+  // cursor, since mouse moves are not always delivered to inactive windows).
+  if (screenMode()) {
+    if (!done && !selected) selectWholeScreen();
+    return;
+  }
   if (!anchor || done) return;
   draw(rectBetween(anchor, { x: e.clientX, y: e.clientY }));
 });
@@ -174,7 +221,7 @@ toolbar.addEventListener("click", (e) => {
 window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   if (done) return;
-  if (anchor || selected) clearSelection();
+  if (!screenMode() && (anchor || selected)) clearSelection();
   else void cancel();
 });
 

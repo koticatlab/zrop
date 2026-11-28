@@ -22,14 +22,10 @@ pub struct Frame {
     pub height: u32,
 }
 
-/// Capture the whole monitor the mouse cursor is on.
-pub fn capture_monitor_at_cursor() -> Result<Frame, String> {
-    let (cx, cy) = platform::cursor_position();
-    let monitor = xcap::Monitor::from_point(cx, cy)
-        .or_else(|_| primary_monitor())
-        .map_err(|e| format!("no monitor found: {e}"))?;
-
-    frame_of(&monitor)
+/// Cursor position in the OS's logical coordinate space (points on macOS),
+/// the same space as [`Frame`]'s `x`/`y`.
+pub fn cursor_position() -> (i32, i32) {
+    platform::cursor_position()
 }
 
 /// Capture every monitor at once, for selecting a region on any of them.

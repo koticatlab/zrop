@@ -1,6 +1,7 @@
-//! Region capture: freeze every monitor, cover each with a borderless
-//! overlay window showing its frozen image, and let the user drag a
-//! rectangle on any one of them. The selection stays on screen until the
+//! Screen capture UI: freeze every monitor, cover each with a borderless
+//! overlay window showing its frozen image, and let the user pick what to
+//! capture on any one of them: a dragged rectangle ([`Mode::Region`]) or a
+//! whole screen ([`Mode::Screen`]). The selection stays on screen until the
 //! user picks an action: save to a file or copy to the clipboard.
 //!
 //! Each frozen frame is served to its overlay as raw RGBA through the
@@ -11,6 +12,8 @@
 mod macos;
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::http::{Response, StatusCode, header};
@@ -27,6 +30,14 @@ pub const FRAME_SCHEME: &str = "zrop";
 const OVERLAY_PREFIX: &str = "overlay-";
 /// Sent to the other overlays when a selection starts on one of them.
 const CLEAR_EVENT: &str = "region-clear";
+/// Screen mode: sent to the overlay the cursor has moved onto.
+const SELECT_SCREEN_EVENT: &str = "region-select-screen";
+/// How often screen mode checks which screen the cursor is on.
+const FOLLOW_INTERVAL: Duration = Duration::from_millis(40);
+
+/// Tells captures apart, so a cursor-following thread from an earlier
+/// capture stops instead of driving a newer one.
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
 fn overlay_label(index: usize) -> String {
     format!("{OVERLAY_PREFIX}{index}")
@@ -38,6 +49,8 @@ fn overlay_index(label: &str) -> Option<usize> {
 
 /// A region capture in progress.
 struct Session {
+    id: u64,
+    mode: Mode,
     /// One frozen frame per monitor, indexed like the overlay labels.
     frames: Vec<Frame>,
     /// The monitor the cursor was on; its overlay takes keyboard focus.
@@ -45,6 +58,16 @@ struct Session {
     /// The app that was in front before the overlays took focus; it gets
     /// focus back when they close.
     previous_app: PreviousApp,
+}
+
+/// What the user picks on the overlays.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Drag a rectangle on any screen.
+    Region,
+    /// Choose a whole screen; the one under the cursor starts selected.
+    Screen,
 }
 
 /// The app that had focus before the overlay (macOS process id).
@@ -56,7 +79,7 @@ pub struct Pending(Mutex<Option<Session>>);
 
 /// Start a region capture. Called off the main thread, after the tray menu
 /// has had time to close.
-pub fn start(app: &AppHandle) -> Result<(), String> {
+pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     let state = app.state::<Pending>();
     if state.0.lock().unwrap().is_some() || overlays(app).next().is_some() {
         return Ok(()); // already selecting
@@ -71,7 +94,10 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     let previous_app = macos::frontmost_app();
     #[cfg(not(target_os = "macos"))]
     let previous_app = None;
+    let id = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
     *state.0.lock().unwrap() = Some(Session {
+        id,
+        mode,
         frames,
         cursor_index,
         previous_app,
@@ -89,7 +115,46 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
             }
         }
     })
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+
+    if mode == Mode::Screen {
+        let handle = app.clone();
+        std::thread::spawn(move || follow_cursor(&handle, id, cursor_index));
+    }
+    Ok(())
+}
+
+/// Screen mode: move the selection to whichever screen the cursor is on,
+/// without waiting for a click, and give that screen's overlay the
+/// keyboard. Polls the cursor rather than relying on mouse-move events,
+/// which macOS does not reliably send to windows that are not key.
+fn follow_cursor(app: &AppHandle, id: u64, mut current: usize) {
+    loop {
+        std::thread::sleep(FOLLOW_INTERVAL);
+        let (cx, cy) = capture::cursor_position();
+        let target = {
+            let state = app.state::<Pending>();
+            let guard = state.0.lock().unwrap();
+            match guard.as_ref() {
+                Some(session) if session.id == id => {
+                    session.frames.iter().position(|f| f.contains(cx, cy))
+                }
+                _ => return, // this capture has ended
+            }
+        };
+        let Some(target) = target.filter(|&t| t != current) else {
+            continue;
+        };
+        current = target;
+        let label = overlay_label(target);
+        let _ = app.emit_to(label.as_str(), SELECT_SCREEN_EVENT, ());
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(window) = handle.get_webview_window(&label) {
+                let _ = window.set_focus();
+            }
+        });
+    }
 }
 
 fn open_overlay(
@@ -170,6 +235,9 @@ pub struct FrameInfo {
     index: usize,
     width: u32,
     height: u32,
+    mode: Mode,
+    /// Whether this overlay covers the screen the cursor was on.
+    active: bool,
 }
 
 /// Which frame the calling overlay should paint, and its physical size.
@@ -177,14 +245,17 @@ pub struct FrameInfo {
 pub fn region_frame(window: WebviewWindow, state: State<'_, Pending>) -> Result<FrameInfo, String> {
     let index = overlay_index(window.label()).ok_or("not an overlay window")?;
     let guard = state.0.lock().unwrap();
-    let frame = guard
-        .as_ref()
-        .and_then(|session| session.frames.get(index))
+    let session = guard.as_ref().ok_or("no region capture in progress")?;
+    let frame = session
+        .frames
+        .get(index)
         .ok_or("no region capture in progress")?;
     Ok(FrameInfo {
         index,
         width: frame.image.width(),
         height: frame.image.height(),
+        mode: session.mode,
+        active: index == session.cursor_index,
     })
 }
 
@@ -287,7 +358,7 @@ pub fn region_finish(
                 let result = save_dialog::save_as(&app, &cropped, screen);
                 restore_focus(&app, previous_app);
                 match result {
-                    Ok(Some(path)) => crate::report(&app, Ok(Notice::saved(path, false))),
+                    Ok(Some(path)) => crate::report(&app, Ok(Notice::saved(path))),
                     Ok(None) => {} // cancelled in the panel
                     Err(SaveError::PermissionDenied(path)) => {
                         crate::report(&app, Ok(Notice::no_permission(&path)))
