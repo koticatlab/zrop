@@ -423,8 +423,23 @@ function startText(at: Point, index: number | null = null): void {
   field.style.top = `${at.y}px`;
   styleField(field, textStyle);
   field.addEventListener("input", () => fitText(field));
+  // An input method (Chinese pinyin, Japanese, …) uses Enter to pick a
+  // candidate and Esc to drop the composition. Those keys belong to it
+  // while it is composing, and must not finish or discard the text.
+  let composing = false;
+  field.addEventListener("compositionstart", () => {
+    composing = true;
+  });
+  field.addEventListener("compositionend", () => {
+    // WebKit sends the Enter that confirms a candidate after this event,
+    // so only stop treating keys as the input method's on the next turn.
+    setTimeout(() => {
+      composing = false;
+    });
+  });
   field.addEventListener("keydown", (e) => {
     e.stopPropagation(); // typing must not trigger the overlay's shortcuts
+    if (isComposing(e, composing)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       discardText();
@@ -459,6 +474,13 @@ function textAt(p: Point): number | null {
     if (shapes[i].tool === "text" && hitTest(ctx, shapes[i], p)) return i;
   }
   return null;
+}
+
+/** Whether a key press belongs to an input method that is composing text.
+ *  WebKit reports the confirming Enter with isComposing false but keyCode
+ *  229, so all three signals are checked. */
+function isComposing(e: KeyboardEvent, composing: boolean): boolean {
+  return composing || e.isComposing || e.keyCode === 229;
 }
 
 /** Grow the field with its text, so what you type is laid out like the
