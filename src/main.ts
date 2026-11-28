@@ -226,6 +226,35 @@ function setStyle(next: Partial<typeof style>): void {
   for (const b of widthsEl.querySelectorAll<HTMLButtonElement>("[data-width]")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.width) === style.width));
   }
+  // The dropdown buttons show the current choice.
+  toolbar.querySelector<HTMLSpanElement>(".current-color")!.style.background = style.color;
+  const sample = toolbar.querySelector<HTMLSpanElement>(".current-width span")!;
+  sample.style.height = `${style.width}px`;
+  sample.style.background = style.color;
+}
+
+// ---- Dropdowns (colour, width)
+
+function openMenus(): HTMLElement[] {
+  return [...toolbar.querySelectorAll<HTMLElement>(".dd-menu:not([hidden])")];
+}
+
+function closeMenus(): void {
+  for (const menu of openMenus()) menu.hidden = true;
+  for (const t of toolbar.querySelectorAll("[data-dropdown]")) t.setAttribute("aria-expanded", "false");
+}
+
+function toggleMenu(toggle: HTMLButtonElement): void {
+  const menu = document.getElementById(toggle.dataset.dropdown!)!;
+  const wasOpen = !menu.hidden;
+  closeMenus();
+  if (wasOpen) return;
+  menu.hidden = false;
+  toggle.setAttribute("aria-expanded", "true");
+  // Open upwards when there is no room below the toolbar.
+  menu.classList.remove("up");
+  const bottom = menu.getBoundingClientRect().bottom;
+  if (bottom > window.innerHeight - GAP) menu.classList.add("up");
 }
 
 /** Pin the selection to this overlay once the user starts annotating. */
@@ -257,6 +286,7 @@ function buildStylePickers(): void {
   const input = custom.querySelector("input")!;
   input.value = style.color;
   input.addEventListener("input", () => setStyle({ color: input.value }));
+  input.addEventListener("change", closeMenus);
   colorsEl.append(custom);
 
   const labels = ["细", "中", "粗"];
@@ -265,9 +295,7 @@ function buildStylePickers(): void {
     b.type = "button";
     b.className = "width";
     b.dataset.width = String(width);
-    b.title = `${labels[i] ?? ""}（${width}px）`;
-    const dot = width + 3;
-    b.innerHTML = `<span style="width:${dot}px;height:${dot}px"></span>`;
+    b.innerHTML = `<span class="width-sample" style="height:${width}px"></span>${labels[i] ?? ""}`;
     widthsEl.append(b);
   });
   setStyle({});
@@ -331,6 +359,10 @@ function pointOf(e: PointerEvent): Point {
 window.addEventListener("pointerdown", (e) => {
   if (done || e.button !== 0) return;
   if (toolbar.contains(e.target as Node)) return; // a toolbar click, not a new drag
+  if (openMenus().length > 0) {
+    closeMenus(); // a click outside an open dropdown just closes it
+    return;
+  }
   const p = pointOf(e);
 
   // Drawing an annotation inside the selection.
@@ -414,6 +446,11 @@ toolbar.addEventListener("click", (e) => {
   const target = e.target as Element;
   const button = target.closest<HTMLButtonElement>("button");
   if (!button || button.disabled) return;
+  if (button.dataset.dropdown) {
+    toggleMenu(button);
+    return;
+  }
+  if (button.dataset.color || button.dataset.width) closeMenus();
   if (button.dataset.action) void finish(button.dataset.action as Action);
   else if (button.dataset.tool) {
     const next = button.dataset.tool as Tool;
@@ -435,7 +472,8 @@ window.addEventListener("contextmenu", (e) => {
 window.addEventListener("keydown", (e) => {
   if (done) return;
   if (e.key === "Escape") {
-    void cancel();
+    if (openMenus().length > 0) closeMenus();
+    else void cancel();
     return;
   }
   if (!selected) return;
