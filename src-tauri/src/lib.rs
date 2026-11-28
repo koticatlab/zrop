@@ -2,6 +2,7 @@ mod capture;
 mod output;
 mod region;
 mod settings;
+mod shortcut;
 mod toast;
 
 use std::time::Duration;
@@ -49,6 +50,7 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             build_tray(app.handle())?;
+            shortcut::install(app.handle())?;
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -67,7 +69,13 @@ pub fn run() {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let fullscreen = MenuItem::with_id(app, MENU_FULLSCREEN, "截取全屏", true, None::<&str>)?;
-    let region = MenuItem::with_id(app, MENU_REGION, "框选截屏", true, None::<&str>)?;
+    let region = MenuItem::with_id(
+        app,
+        MENU_REGION,
+        "框选截屏",
+        true,
+        Some(shortcut::REGION_ACCELERATOR),
+    )?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "退出 zrop", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -87,8 +95,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            MENU_FULLSCREEN => start_capture(app.clone(), region::Mode::Screen),
-            MENU_REGION => start_capture(app.clone(), region::Mode::Region),
+            MENU_FULLSCREEN => start_capture(app.clone(), region::Mode::Screen, MENU_CLOSE_DELAY),
+            MENU_REGION => start_capture(app.clone(), region::Mode::Region, MENU_CLOSE_DELAY),
             MENU_QUIT => app.exit(0),
             _ => {}
         })
@@ -96,10 +104,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Open the capture overlays once the tray menu has had time to close.
-fn start_capture(app: AppHandle, mode: region::Mode) {
+/// Open the capture overlays after `delay`: from the tray menu, long enough
+/// for the menu to close so it is not in the shot; from a shortcut, none.
+pub(crate) fn start_capture(app: AppHandle, mode: region::Mode, delay: Duration) {
     std::thread::spawn(move || {
-        std::thread::sleep(MENU_CLOSE_DELAY);
+        std::thread::sleep(delay);
         if let Err(err) = region::start(&app, mode) {
             report(&app, Err(err));
         }

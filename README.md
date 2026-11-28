@@ -4,6 +4,15 @@ A cross-platform screenshot tool for Windows, macOS and Linux.
 
 It is built with Rust and [Tauri 2](https://tauri.app). Rust handles screen capture, global hotkeys, the tray icon and the clipboard. A web front end (Vite + TypeScript) draws the region selector and the annotation tools.
 
+## Usage
+
+zrop lives in the menu bar.
+
+- **截取全屏** (full screen): the screen under the cursor is selected; move the cursor to choose another screen.
+- **框选截屏** (region), or press **⌘1** anywhere: drag a rectangle on any screen.
+
+Then choose **保存** (save, ⌘S) or **复制** (copy, ⌘C or Enter). Press Esc to cancel.
+
 ## Requirements
 
 - Rust (stable)

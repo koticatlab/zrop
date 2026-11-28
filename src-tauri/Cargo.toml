@@ -25,6 +25,7 @@ xcap = "0.9"
 chrono = "0.4.45"
 dirs = "7.0.0"
 image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
+tauri-plugin-global-shortcut = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
