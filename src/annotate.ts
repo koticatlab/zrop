@@ -10,7 +10,7 @@ export interface Point {
 }
 
 /** Tools drawn by dragging from one point to another. */
-export type StrokeTool = "line" | "arrow" | "rect" | "ellipse";
+export type StrokeTool = "line" | "arrow" | "rect" | "ellipse" | "mask";
 export type Tool = StrokeTool | "pen" | "text";
 
 export interface Style {
@@ -87,11 +87,11 @@ export function saveStyle(style: Style): void {
 }
 
 /** With Shift held: snap a line or arrow to the nearest 45°, and make a
- *  box a square and an ellipse a circle. */
+ *  box or blur area a square and an ellipse a circle. */
 export function constrain(tool: StrokeTool, from: Point, to: Point): Point {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
-  if (tool === "rect" || tool === "ellipse") {
+  if (tool === "rect" || tool === "ellipse" || tool === "mask") {
     const side = Math.max(Math.abs(dx), Math.abs(dy));
     return { x: from.x + Math.sign(dx || 1) * side, y: from.y + Math.sign(dy || 1) * side };
   }
@@ -105,11 +105,35 @@ export function constrain(tool: StrokeTool, from: Point, to: Point): Point {
 export function isTiny(shape: StrokeShape): boolean {
   const dx = Math.abs(shape.to.x - shape.from.x);
   const dy = Math.abs(shape.to.y - shape.from.y);
-  if (shape.tool === "rect" || shape.tool === "ellipse") return dx < 3 || dy < 3;
+  if (shape.tool === "rect" || shape.tool === "ellipse" || shape.tool === "mask") return dx < 3 || dy < 3;
   return Math.hypot(dx, dy) < 3;
 }
 
-export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape): void {
+/** The frozen screen a blur area is taken from, and the scale from the
+ *  overlay's CSS pixels to its pixels. */
+export interface Backdrop {
+  image: CanvasImageSource;
+  scaleX: number;
+  scaleY: number;
+}
+
+/** Draw `shapes`, blur areas first so other annotations stay on top of
+ *  them. `skip` leaves out a shape (the text being edited). */
+export function drawAll(
+  ctx: CanvasRenderingContext2D,
+  shapes: Shape[],
+  backdrop: Backdrop,
+  skip: (index: number) => boolean = () => false,
+): void {
+  shapes.forEach((s, i) => {
+    if (s.tool === "mask" && !skip(i)) drawShape(ctx, s, backdrop);
+  });
+  shapes.forEach((s, i) => {
+    if (s.tool !== "mask" && !skip(i)) drawShape(ctx, s, backdrop);
+  });
+}
+
+export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape, backdrop?: Backdrop): void {
   ctx.save();
   ctx.strokeStyle = shape.style.color;
   ctx.fillStyle = shape.style.color;
@@ -117,6 +141,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape): void {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   switch (shape.tool) {
+    case "mask":
+      if (backdrop) drawBlur(ctx, shape, backdrop);
+      break;
     case "pen":
       drawPen(ctx, shape.points, shape.style.width);
       break;
@@ -226,6 +253,13 @@ export function hitTest(ctx: CanvasRenderingContext2D, shape: Shape, p: Point): 
   const tolerance = shape.style.width / 2 + GRAB_TOLERANCE;
   const { from, to } = shape;
   switch (shape.tool) {
+    case "mask": // filled: grab it anywhere inside
+      return (
+        p.x >= Math.min(from.x, to.x) &&
+        p.x <= Math.max(from.x, to.x) &&
+        p.y >= Math.min(from.y, to.y) &&
+        p.y <= Math.max(from.y, to.y)
+      );
     case "line":
     case "arrow":
       return distanceToSegment(p, from, to) <= tolerance;
@@ -291,4 +325,39 @@ function drawPen(ctx: CanvasRenderingContext2D, points: Point[], width: number):
   const last = points[points.length - 1];
   ctx.lineTo(last.x, last.y);
   ctx.stroke();
+}
+
+/** Blur cell size (CSS px) for each width setting: light, medium, heavy. */
+function blurCell(width: number): number {
+  return Math.round(width * 2.5 + 1); // 6, 11, 16 for the three widths
+}
+
+let blurScratch: HTMLCanvasElement | null = null;
+
+/** Blur the frozen screen inside the shape: shrink that area to one pixel
+ *  per cell, then stretch it back with smoothing. The detail is gone, so
+ *  the result cannot be turned back into the original. Works in every
+ *  WebKit, unlike the canvas `filter` property. */
+function drawBlur(ctx: CanvasRenderingContext2D, shape: StrokeShape, backdrop: Backdrop): void {
+  const x = Math.min(shape.from.x, shape.to.x);
+  const y = Math.min(shape.from.y, shape.to.y);
+  const w = Math.abs(shape.to.x - shape.from.x);
+  const h = Math.abs(shape.to.y - shape.from.y);
+  if (w < 1 || h < 1) return;
+  const cell = blurCell(shape.style.width);
+  const tw = Math.max(1, Math.ceil(w / cell));
+  const th = Math.max(1, Math.ceil(h / cell));
+
+  blurScratch ??= document.createElement("canvas");
+  blurScratch.width = tw;
+  blurScratch.height = th;
+  const small = blurScratch.getContext("2d")!;
+  small.imageSmoothingEnabled = true;
+  small.imageSmoothingQuality = "high";
+  const { image, scaleX, scaleY } = backdrop;
+  small.drawImage(image, x * scaleX, y * scaleY, w * scaleX, h * scaleY, 0, 0, tw, th);
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(blurScratch, 0, 0, tw, th, x, y, w, h);
 }
