@@ -1,14 +1,166 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
+mod capture;
+mod output;
+
+use std::time::Duration;
+
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, RunEvent};
+
+const MENU_FULLSCREEN: &str = "capture-fullscreen";
+const MENU_REGION: &str = "capture-region";
+const MENU_QUIT: &str = "quit";
+
+/// How long to wait after a menu click before capturing, so the closing
+/// menu is not in the shot.
+const MENU_CLOSE_DELAY: Duration = Duration::from_millis(250);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            // A menu bar app: no Dock icon, no app menu.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            build_tray(app.handle())?;
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building zrop");
+
+    app.run(|_app, event| {
+        // The app lives in the menu bar; closing its last window must not quit it.
+        if let RunEvent::ExitRequested {
+            code: None, api, ..
+        } = event
+        {
+            api.prevent_exit();
+        }
+    });
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let fullscreen = MenuItem::with_id(app, MENU_FULLSCREEN, "截取全屏", true, None::<&str>)?;
+    let region = MenuItem::with_id(app, MENU_REGION, "框选截屏", false, None::<&str>)?;
+    let quit = MenuItem::with_id(app, MENU_QUIT, "退出 zrop", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &fullscreen,
+            &region,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+
+    let (rgba, size) = tray_icon_pixels();
+    TrayIconBuilder::with_id("zrop")
+        .icon(Image::new_owned(rgba, size, size))
+        .icon_as_template(true)
+        .tooltip("zrop")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            MENU_FULLSCREEN => capture_fullscreen(app.clone()),
+            MENU_QUIT => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn capture_fullscreen(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(MENU_CLOSE_DELAY);
+        let result = capture::capture_monitor_at_cursor().and_then(|f| output::deliver(&f.image));
+        report(&app, result);
+    });
+}
+
+fn report(app: &AppHandle, result: Result<std::path::PathBuf, String>) {
+    let tooltip = match result {
+        Ok(path) => {
+            println!("zrop: saved {}", path.display());
+            format!(
+                "zrop — 已保存 {}",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            )
+        }
+        Err(err) => {
+            eprintln!("zrop: {err}");
+            format!("zrop — 截屏失败：{err}")
+        }
+    };
+    if let Some(tray) = app.tray_by_id("zrop") {
+        let _ = tray.set_tooltip(Some(tooltip));
+    }
+}
+
+/// A monochrome viewfinder glyph (four crop corners) drawn at 2x for the
+/// 18pt menu bar slot. Used as a template image, so macOS tints it for
+/// light and dark menu bars.
+fn tray_icon_pixels() -> (Vec<u8>, u32) {
+    const SIZE: u32 = 36;
+    const INSET: u32 = 4;
+    const ARM: u32 = 10;
+    const STROKE: u32 = 3;
+    let far = SIZE - INSET - 1;
+
+    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
+    let on_corner = |x: u32, y: u32| {
+        let near_x = x.abs_diff(INSET).min(x.abs_diff(far));
+        let near_y = y.abs_diff(INSET).min(y.abs_diff(far));
+        let in_frame = (INSET..=far).contains(&x) && (INSET..=far).contains(&y);
+        let edge_x = near_x < STROKE && (x == INSET + near_x || x == far - near_x);
+        let edge_y = near_y < STROKE && (y == INSET + near_y || y == far - near_y);
+        in_frame && ((edge_x && near_y < ARM) || (edge_y && near_x < ARM))
+    };
+    // A dot in the middle, like a lens.
+    let center = SIZE as f32 / 2.0 - 0.5;
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let dot = ((x as f32 - center).powi(2) + (y as f32 - center).powi(2)).sqrt() <= 4.0;
+            if on_corner(x, y) || dot {
+                let i = ((y * SIZE + x) * 4) as usize;
+                rgba[i + 3] = 255;
+            }
+        }
+    }
+    (rgba, SIZE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_icon_is_square_and_drawn() {
+        let (rgba, size) = tray_icon_pixels();
+        assert_eq!(rgba.len(), (size * size * 4) as usize);
+        let opaque = rgba.chunks(4).filter(|p| p[3] == 255).count();
+        assert!(opaque > 50 && opaque < (size * size / 2) as usize);
+    }
+
+    /// Needs a display and the Screen Recording permission:
+    /// `cargo test -- --ignored capture_writes_png`
+    #[test]
+    #[ignore]
+    fn capture_writes_png() {
+        let frame = capture::capture_monitor_at_cursor().expect("capture");
+        assert!(frame.image.width() >= frame.width);
+        let out = std::env::temp_dir().join("zrop-selftest.png");
+        frame.image.save(&out).expect("save");
+        println!(
+            "{}x{} px, monitor {}x{} pt at ({}, {}) -> {}",
+            frame.image.width(),
+            frame.image.height(),
+            frame.width,
+            frame.height,
+            frame.x,
+            frame.y,
+            out.display()
+        );
+    }
 }
