@@ -1,9 +1,9 @@
-//! Region capture: freeze the monitor under the cursor, let the user drag
-//! a rectangle over the frozen image in a borderless overlay window, then
-//! crop at physical resolution. The selection stays on screen until the
+//! Region capture: freeze every monitor, cover each with a borderless
+//! overlay window showing its frozen image, and let the user drag a
+//! rectangle on any one of them. The selection stays on screen until the
 //! user picks an action: save to a file or copy to the clipboard.
 //!
-//! The frozen frame is served to the overlay as raw RGBA through the
+//! Each frozen frame is served to its overlay as raw RGBA through the
 //! `zrop://` URI scheme, so a 5K screen is never PNG-encoded just to be
 //! shown once.
 
@@ -14,87 +14,148 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::http::{Response, StatusCode, header};
-use tauri::{AppHandle, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 
 use crate::capture::{self, Frame};
 use crate::output::save_dialog::{self, SaveError};
 use crate::toast::Notice;
 
-pub const OVERLAY_LABEL: &str = "overlay";
 pub const FRAME_SCHEME: &str = "zrop";
+/// Overlay windows are labelled `overlay-0`, `overlay-1`, … by monitor.
+const OVERLAY_PREFIX: &str = "overlay-";
+/// Sent to the other overlays when a selection starts on one of them.
+const CLEAR_EVENT: &str = "region-clear";
 
-/// The region capture in progress, while the overlay is open.
-#[derive(Default)]
-pub struct Pending {
-    /// The frozen frame being selected from.
-    frame: Mutex<Option<Frame>>,
-    /// The app that was in front before the overlay took focus; it gets
-    /// focus back when the overlay closes.
-    #[cfg(target_os = "macos")]
-    previous_app: Mutex<Option<i32>>,
+fn overlay_label(index: usize) -> String {
+    format!("{OVERLAY_PREFIX}{index}")
 }
+
+fn overlay_index(label: &str) -> Option<usize> {
+    label.strip_prefix(OVERLAY_PREFIX)?.parse().ok()
+}
+
+/// A region capture in progress.
+struct Session {
+    /// One frozen frame per monitor, indexed like the overlay labels.
+    frames: Vec<Frame>,
+    /// The monitor the cursor was on; its overlay takes keyboard focus.
+    cursor_index: usize,
+    /// The app that was in front before the overlays took focus; it gets
+    /// focus back when they close.
+    previous_app: PreviousApp,
+}
+
+/// The app that had focus before the overlay (macOS process id).
+type PreviousApp = Option<i32>;
+
+/// The region capture in progress, while the overlays are open.
+#[derive(Default)]
+pub struct Pending(Mutex<Option<Session>>);
 
 /// Start a region capture. Called off the main thread, after the tray menu
 /// has had time to close.
 pub fn start(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<Pending>();
-    if state.frame.lock().unwrap().is_some() || app.get_webview_window(OVERLAY_LABEL).is_some() {
+    if state.0.lock().unwrap().is_some() || overlays(app).next().is_some() {
         return Ok(()); // already selecting
     }
 
-    let frame = capture::capture_monitor_at_cursor()?;
-    let (x, y, width, height) = (frame.x, frame.y, frame.width, frame.height);
-    *state.frame.lock().unwrap() = Some(frame);
+    let (frames, cursor_index) = capture::capture_all_monitors()?;
+    let bounds: Vec<_> = frames
+        .iter()
+        .map(|f| (f.x, f.y, f.width, f.height))
+        .collect();
     #[cfg(target_os = "macos")]
-    {
-        *state.previous_app.lock().unwrap() = macos::frontmost_app();
-    }
+    let previous_app = macos::frontmost_app();
+    #[cfg(not(target_os = "macos"))]
+    let previous_app = None;
+    *state.0.lock().unwrap() = Some(Session {
+        frames,
+        cursor_index,
+        previous_app,
+    });
 
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        if let Err(err) = open_overlay(&handle, x, y, width, height) {
-            handle.state::<Pending>().frame.lock().unwrap().take();
-            crate::report(&handle, Err(format!("无法打开选区窗口：{err}")));
+        for (index, &(x, y, width, height)) in bounds.iter().enumerate() {
+            if let Err(err) = open_overlay(&handle, index, x, y, width, height) {
+                if let Some((_, previous_app)) = close_overlays(&handle) {
+                    restore_focus(&handle, previous_app);
+                }
+                crate::report(&handle, Err(format!("无法打开选区窗口：{err}")));
+                return;
+            }
         }
     })
     .map_err(|e| e.to_string())
 }
 
-fn open_overlay(app: &AppHandle, x: i32, y: i32, width: u32, height: u32) -> tauri::Result<()> {
+fn open_overlay(
+    app: &AppHandle,
+    index: usize,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> tauri::Result<()> {
     // Built hidden; the page calls `region_ready` once the frozen frame is
     // painted, so the user never sees an empty window flash.
-    let window =
-        WebviewWindowBuilder::new(app, OVERLAY_LABEL, WebviewUrl::App("index.html".into()))
-            .title("zrop")
-            .position(x as f64, y as f64)
-            .inner_size(width as f64, height as f64)
-            .decorations(false)
-            .resizable(false)
-            .shadow(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .accept_first_mouse(true)
-            .visible(false)
-            .build()?;
+    let window = WebviewWindowBuilder::new(
+        app,
+        overlay_label(index),
+        WebviewUrl::App("index.html".into()),
+    )
+    .title("zrop")
+    .position(x as f64, y as f64)
+    .inner_size(width as f64, height as f64)
+    .decorations(false)
+    .resizable(false)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .accept_first_mouse(true)
+    .focused(false)
+    .visible(false)
+    .build()?;
 
     #[cfg(target_os = "macos")]
     macos::cover_monitor(&window, x, y, width, height)?;
 
+    // If an overlay goes away on its own, end the whole capture.
     let handle = app.clone();
     window.on_window_event(move |event| {
-        if let tauri::WindowEvent::Destroyed = event {
-            handle.state::<Pending>().frame.lock().unwrap().take();
+        if let tauri::WindowEvent::Destroyed = event
+            && let Some((_, previous_app)) = close_overlays(&handle)
+        {
+            restore_focus(&handle, previous_app);
         }
     });
     Ok(())
 }
 
-/// Serve the pending frame's raw RGBA pixels at `zrop://localhost/frame`.
-pub fn serve_frame<R: Runtime>(app: &AppHandle<R>) -> Response<Vec<u8>> {
+fn overlays(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> {
+    app.webview_windows()
+        .into_iter()
+        .filter(|(label, _)| overlay_index(label).is_some())
+        .map(|(_, window)| window)
+}
+
+/// Serve monitor `i`'s frozen frame as raw RGBA at `zrop://localhost/frame/i`.
+pub fn serve_frame<R: Runtime>(app: &AppHandle<R>, path: &str) -> Response<Vec<u8>> {
+    let index = path
+        .trim_start_matches('/')
+        .strip_prefix("frame/")
+        .and_then(|i| i.parse::<usize>().ok());
     let state = app.state::<Pending>();
-    let guard = state.frame.lock().unwrap();
+    let guard = state.0.lock().unwrap();
+    let frame = guard
+        .as_ref()
+        .zip(index)
+        .and_then(|(session, i)| session.frames.get(i));
     let builder = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
-    match guard.as_ref() {
+    match frame {
         Some(frame) => builder
             .header(header::CONTENT_TYPE, "application/octet-stream")
             .body(frame.image.as_raw().clone()),
@@ -104,27 +165,60 @@ pub fn serve_frame<R: Runtime>(app: &AppHandle<R>) -> Response<Vec<u8>> {
 }
 
 #[derive(Serialize)]
-pub struct FrameSize {
+pub struct FrameInfo {
+    /// Which monitor this overlay covers; the frame is at `/frame/{index}`.
+    index: usize,
     width: u32,
     height: u32,
 }
 
-/// Physical size of the frame the overlay should paint.
+/// Which frame the calling overlay should paint, and its physical size.
 #[tauri::command]
-pub fn region_frame(state: State<'_, Pending>) -> Result<FrameSize, String> {
-    let guard = state.frame.lock().unwrap();
-    let frame = guard.as_ref().ok_or("no region capture in progress")?;
-    Ok(FrameSize {
+pub fn region_frame(window: WebviewWindow, state: State<'_, Pending>) -> Result<FrameInfo, String> {
+    let index = overlay_index(window.label()).ok_or("not an overlay window")?;
+    let guard = state.0.lock().unwrap();
+    let frame = guard
+        .as_ref()
+        .and_then(|session| session.frames.get(index))
+        .ok_or("no region capture in progress")?;
+    Ok(FrameInfo {
+        index,
         width: frame.image.width(),
         height: frame.image.height(),
     })
 }
 
-/// The overlay has painted the frozen frame: show it and take focus.
+/// An overlay has painted its frozen frame: show it. The one under the
+/// cursor takes keyboard focus; the others appear without taking it.
 #[tauri::command]
-pub fn region_ready(window: WebviewWindow) -> Result<(), String> {
-    window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+pub fn region_ready(window: WebviewWindow, state: State<'_, Pending>) -> Result<(), String> {
+    let index = overlay_index(window.label());
+    let is_cursor_screen = {
+        let guard = state.0.lock().unwrap();
+        guard
+            .as_ref()
+            .map(|s| Some(s.cursor_index) == index)
+            .unwrap_or(false)
+    };
+    if is_cursor_screen {
+        window.show().map_err(|e| e.to_string())?;
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    #[cfg(target_os = "macos")]
+    return macos::show_without_focus(&window).map_err(|e| e.to_string());
+    #[cfg(not(target_os = "macos"))]
+    window.show().map_err(|e| e.to_string())
+}
+
+/// A selection has started on the calling overlay: clear the others, so
+/// there is only ever one selection across all screens.
+#[tauri::command]
+pub fn region_claim(app: AppHandle, window: WebviewWindow) {
+    for other in overlays(&app).filter(|w| w.label() != window.label()) {
+        // The payload names the overlay that started the selection, so
+        // that one can ignore the event if it ever receives it.
+        let _ = other.emit_to(other.label(), CLEAR_EVENT, window.label());
+    }
 }
 
 /// A selection in the overlay's CSS pixels, plus the overlay's own CSS
@@ -151,16 +245,29 @@ pub enum Action {
 }
 
 #[tauri::command]
-pub fn region_finish(app: AppHandle, selection: Selection, action: Action) -> Result<(), String> {
-    // Validate before closing the overlay, so a bad selection leaves the
+pub fn region_finish(
+    app: AppHandle,
+    window: WebviewWindow,
+    selection: Selection,
+    action: Action,
+) -> Result<(), String> {
+    let index = overlay_index(window.label()).ok_or("not an overlay window")?;
+    // Validate before closing the overlays, so a bad selection leaves the
     // user where they were instead of silently dropping the capture.
     let rect = {
         let state = app.state::<Pending>();
-        let guard = state.frame.lock().unwrap();
-        let frame = guard.as_ref().ok_or("no region capture in progress")?;
+        let guard = state.0.lock().unwrap();
+        let frame = guard
+            .as_ref()
+            .and_then(|session| session.frames.get(index))
+            .ok_or("no region capture in progress")?;
         to_pixels(&selection, frame.image.width(), frame.image.height()).ok_or("empty selection")?
     };
-    let (frame, previous_app) = close_overlay(&app).ok_or("no region capture in progress")?;
+    let (mut frames, previous_app) = close_overlays(&app).ok_or("no region capture in progress")?;
+    if index >= frames.len() {
+        return Err("no region capture in progress".into());
+    }
+    let frame = frames.swap_remove(index);
     let screen = (frame.x, frame.y, frame.width, frame.height);
     let (x, y, w, h) = rect;
     let cropped = image::imageops::crop_imm(&frame.image, x, y, w, h).to_image();
@@ -195,27 +302,20 @@ pub fn region_finish(app: AppHandle, selection: Selection, action: Action) -> Re
 
 #[tauri::command]
 pub fn region_cancel(app: AppHandle) {
-    if let Some((_, previous_app)) = close_overlay(&app) {
+    if let Some((_, previous_app)) = close_overlays(&app) {
         restore_focus(&app, previous_app);
     }
 }
 
-/// The app that had focus before the overlay (macOS process id).
-type PreviousApp = Option<i32>;
-
-/// Close the overlay and hand back the frame that was being selected from,
-/// plus the app to return focus to.
-fn close_overlay(app: &AppHandle) -> Option<(Frame, PreviousApp)> {
-    let state = app.state::<Pending>();
-    let frame = state.frame.lock().unwrap().take();
-    #[cfg(target_os = "macos")]
-    let previous_app = state.previous_app.lock().unwrap().take();
-    #[cfg(not(target_os = "macos"))]
-    let previous_app = None;
-    if let Some(window) = app.get_webview_window(OVERLAY_LABEL) {
+/// End the capture: close every overlay and hand back the frames that were
+/// being selected from, plus the app to return focus to. `None` when no
+/// capture was in progress (so it is safe to call twice).
+fn close_overlays(app: &AppHandle) -> Option<(Vec<Frame>, PreviousApp)> {
+    let session = app.state::<Pending>().0.lock().unwrap().take();
+    for window in overlays(app) {
         let _ = window.destroy();
     }
-    frame.map(|frame| (frame, previous_app))
+    session.map(|s| (s.frames, s.previous_app))
 }
 
 /// Give focus back to the app the user was in before the overlay.
@@ -265,6 +365,14 @@ mod tests {
             view_width: 2056.0,
             view_height: 1329.0,
         }
+    }
+
+    #[test]
+    fn overlay_labels_round_trip() {
+        assert_eq!(overlay_index(&overlay_label(0)), Some(0));
+        assert_eq!(overlay_index(&overlay_label(3)), Some(3));
+        assert_eq!(overlay_index("toast"), None);
+        assert_eq!(overlay_index("overlay-x"), None);
     }
 
     #[test]

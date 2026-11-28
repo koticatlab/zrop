@@ -56,3 +56,13 @@ pub fn activate_app(pid: i32) -> bool {
     NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
         .is_some_and(|app| app.activateWithOptions(NSApplicationActivationOptions::empty()))
 }
+
+/// Show an overlay without making it the key window, so keyboard focus
+/// stays on the overlay under the cursor.
+pub fn show_without_focus(window: &WebviewWindow) -> tauri::Result<()> {
+    let ptr = window.ns_window()?;
+    // SAFETY: as in `cover_monitor`; called from a command on the main thread.
+    let ns_window: &NSWindow = unsafe { &*(ptr as *const NSWindow) };
+    ns_window.orderFrontRegardless();
+    Ok(())
+}

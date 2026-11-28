@@ -28,12 +28,13 @@ pub fn run() {
     let app = builder
         .manage(region::Pending::default())
         .manage(toast::Current::default())
-        .register_uri_scheme_protocol(region::FRAME_SCHEME, |ctx, _request| {
-            region::serve_frame(ctx.app_handle())
+        .register_uri_scheme_protocol(region::FRAME_SCHEME, |ctx, request| {
+            region::serve_frame(ctx.app_handle(), request.uri().path())
         })
         .invoke_handler(tauri::generate_handler![
             region::region_frame,
             region::region_ready,
+            region::region_claim,
             region::region_finish,
             region::region_cancel,
             toast::toast_content,

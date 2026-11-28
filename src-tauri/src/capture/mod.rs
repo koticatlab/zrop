@@ -29,10 +29,43 @@ pub fn capture_monitor_at_cursor() -> Result<Frame, String> {
         .or_else(|_| primary_monitor())
         .map_err(|e| format!("no monitor found: {e}"))?;
 
+    frame_of(&monitor)
+}
+
+/// Capture every monitor at once, for selecting a region on any of them.
+/// Returns the frames and the index of the one under the cursor.
+pub fn capture_all_monitors() -> Result<(Vec<Frame>, usize), String> {
+    let monitors = xcap::Monitor::all().map_err(|e| format!("no monitor found: {e}"))?;
+    if monitors.is_empty() {
+        return Err("no monitor found".into());
+    }
+
+    // Capture in parallel: each 5K monitor takes a noticeable moment.
+    let frames: Vec<Result<Frame, String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = monitors
+            .iter()
+            .map(|monitor| scope.spawn(move || frame_of(monitor)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err("capture thread panicked".into()))
+            })
+            .collect()
+    });
+    let frames = frames.into_iter().collect::<Result<Vec<_>, _>>()?;
+
+    let (cx, cy) = platform::cursor_position();
+    let cursor_index = frames.iter().position(|f| f.contains(cx, cy)).unwrap_or(0);
+    Ok((frames, cursor_index))
+}
+
+fn frame_of(monitor: &xcap::Monitor) -> Result<Frame, String> {
+    let err = |e: xcap::XCapError| format!("monitor info unavailable: {e}");
     let image = monitor
         .capture_image()
         .map_err(|e| format!("capture failed: {e}"))?;
-    let err = |e: xcap::XCapError| format!("monitor info unavailable: {e}");
     Ok(Frame {
         image,
         x: monitor.x().map_err(err)?,
@@ -40,6 +73,16 @@ pub fn capture_monitor_at_cursor() -> Result<Frame, String> {
         width: monitor.width().map_err(err)?,
         height: monitor.height().map_err(err)?,
     })
+}
+
+impl Frame {
+    /// Whether the point (logical coordinates) lies on this monitor.
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.x
+            && y >= self.y
+            && i64::from(x) < i64::from(self.x) + i64::from(self.width)
+            && i64::from(y) < i64::from(self.y) + i64::from(self.height)
+    }
 }
 
 /// Bounds of the monitor under the cursor in logical coordinates
@@ -67,4 +110,32 @@ fn primary_monitor() -> xcap::XCapResult<xcap::Monitor> {
         .into_iter()
         .nth(index)
         .ok_or_else(|| xcap::XCapError::new("no monitors"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(x: i32, y: i32, width: u32, height: u32) -> Frame {
+        Frame {
+            image: RgbaImage::new(1, 1),
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn contains_uses_half_open_bounds() {
+        let main = frame(0, 0, 1440, 900);
+        assert!(main.contains(0, 0));
+        assert!(main.contains(1439, 899));
+        assert!(!main.contains(1440, 0));
+
+        // A second display to the left, above the main one's top edge.
+        let left = frame(-1920, -180, 1920, 1080);
+        assert!(left.contains(-1, -180));
+        assert!(!left.contains(0, 10));
+    }
 }
