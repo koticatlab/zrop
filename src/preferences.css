@@ -162,3 +162,11 @@ section:last-child .row {
   border-radius: 6px;
   background: var(--bg);
 }
+
+footer {
+  padding: 0 22px 14px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

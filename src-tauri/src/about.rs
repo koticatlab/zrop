@@ -49,11 +49,16 @@ pub struct About {
     copyright: &'static str,
 }
 
+/// This build's version as people see it, e.g. "1.0".
+pub fn version(app: &AppHandle) -> String {
+    let v = &app.package_info().version;
+    version_label(v.major, v.minor, v.patch)
+}
+
 #[tauri::command]
 pub fn app_about(app: AppHandle) -> About {
-    let v = &app.package_info().version;
     About {
-        version: version_label(v.major, v.minor, v.patch),
+        version: version(&app),
         copyright: COPYRIGHT,
     }
 }
