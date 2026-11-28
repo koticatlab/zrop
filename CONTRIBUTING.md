@@ -28,6 +28,10 @@ A cross-platform screenshot tool for Windows, macOS and Linux, built with Rust a
 
 Tasks are tracked in the Mini Projects project `ZROP`. Mini Projects is only the tracker and is separate from this codebase. Put the task key in commit messages and PR titles: `feat[ZROP-n] summary`, `fix[ZROP-n] summary`, `docs[ZROP-n] summary`.
 
+## Menu bar icon
+
+The tray icon is `src-tauri/icons/tray-template.png` (36 × 36, a black template image), generated from the artwork in `src-tauri/icons/source/` by `python3 scripts/make-tray-icon.py --preview <dir>` (needs Pillow). Regenerate it rather than editing the PNG by hand; the script keeps the square pixel off the beak solid and separated by a clear gap.
+
 ## Before a PR
 
 Run `npm run build`, and in `src-tauri/` run `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test`. Fix any warnings before opening the PR.
