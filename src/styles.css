@@ -288,3 +288,22 @@ body.selecting #hint {
 #toolbar label.swatch:hover {
   background: rgb(255 255 255 / 0.14);
 }
+
+/* Text being typed: laid out exactly like the final annotation. */
+.text-editor {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 1px dashed rgb(255 255 255 / 0.7);
+  outline-offset: 2px;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  cursor: text;
+}
+
+body.annotating.text-tool {
+  cursor: text;
+}

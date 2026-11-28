@@ -9,7 +9,9 @@ export interface Point {
   y: number;
 }
 
-export type Tool = "line" | "arrow" | "rect" | "ellipse";
+/** Tools drawn by dragging from one point to another. */
+export type StrokeTool = "line" | "arrow" | "rect" | "ellipse";
+export type Tool = StrokeTool | "text";
 
 export interface Style {
   color: string;
@@ -17,11 +19,36 @@ export interface Style {
   width: number;
 }
 
-export interface Shape {
-  tool: Tool;
+export interface StrokeShape {
+  tool: StrokeTool;
   style: Style;
   from: Point;
   to: Point;
+}
+
+export interface TextShape {
+  tool: "text";
+  style: Style;
+  /** Top-left corner of the first line. */
+  at: Point;
+  /** May span several lines. */
+  text: string;
+}
+
+export type Shape = StrokeShape | TextShape;
+
+/** Text size follows the stroke width: 20, 28 and 36 px for thin, medium
+ *  and thick. */
+export function fontSize(width: number): number {
+  return 12 + width * 4;
+}
+
+export const LINE_HEIGHT = 1.25;
+export const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif';
+
+/** The CSS/canvas font for text drawn with `style`. */
+export function textFont(style: Style): string {
+  return `600 ${fontSize(style.width)}px ${FONT_FAMILY}`;
 }
 
 export const COLORS = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#007aff", "#000000", "#ffffff"];
@@ -54,7 +81,7 @@ export function saveStyle(style: Style): void {
 
 /** With Shift held: snap a line or arrow to the nearest 45°, and make a
  *  box a square and an ellipse a circle. */
-export function constrain(tool: Tool, from: Point, to: Point): Point {
+export function constrain(tool: StrokeTool, from: Point, to: Point): Point {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   if (tool === "rect" || tool === "ellipse") {
@@ -68,7 +95,7 @@ export function constrain(tool: Tool, from: Point, to: Point): Point {
 }
 
 /** Too small to be deliberate: a click rather than a drag. */
-export function isTiny(shape: Shape): boolean {
+export function isTiny(shape: StrokeShape): boolean {
   const dx = Math.abs(shape.to.x - shape.from.x);
   const dy = Math.abs(shape.to.y - shape.from.y);
   if (shape.tool === "rect" || shape.tool === "ellipse") return dx < 3 || dy < 3;
@@ -83,6 +110,19 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape): void {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   switch (shape.tool) {
+    case "text": {
+      ctx.font = textFont(shape.style);
+      ctx.textBaseline = "top";
+      const size = fontSize(shape.style.width);
+      const step = size * LINE_HEIGHT;
+      // A text field centres each line in its line box; match that, so the
+      // text lands where it was typed.
+      const halfLeading = (step - size) / 2;
+      shape.text.split("\n").forEach((line, i) => {
+        ctx.fillText(line, shape.at.x, shape.at.y + halfLeading + i * step);
+      });
+      break;
+    }
     case "line":
       ctx.beginPath();
       ctx.moveTo(shape.from.x, shape.from.y);
