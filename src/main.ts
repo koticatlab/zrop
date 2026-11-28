@@ -7,7 +7,7 @@
 // There is one overlay per monitor. Starting a selection on one tells Rust,
 // which clears the selection on all the others.
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 interface FrameInfo {
   /** Which monitor this overlay covers. */
@@ -138,9 +138,13 @@ window.addEventListener("pointerdown", (e) => {
   void invoke("region_claim"); // clear the other screens
 });
 
-// A selection started on another screen.
-void listen("region-clear", () => {
-  if (!done) clearSelection();
+// A selection started on another screen. Listen on this window only: the
+// global `listen` also receives events sent to the other overlays, which
+// would clear the drag that just started here. The payload names the
+// overlay that started the selection, as a second guard.
+const thisWindow = getCurrentWebviewWindow();
+void thisWindow.listen<string>("region-clear", (event) => {
+  if (!done && event.payload !== thisWindow.label) clearSelection();
 });
 
 window.addEventListener("pointermove", (e) => {

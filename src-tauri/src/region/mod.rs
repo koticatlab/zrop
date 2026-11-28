@@ -215,7 +215,9 @@ pub fn region_ready(window: WebviewWindow, state: State<'_, Pending>) -> Result<
 #[tauri::command]
 pub fn region_claim(app: AppHandle, window: WebviewWindow) {
     for other in overlays(&app).filter(|w| w.label() != window.label()) {
-        let _ = other.emit_to(other.label(), CLEAR_EVENT, ());
+        // The payload names the overlay that started the selection, so
+        // that one can ignore the event if it ever receives it.
+        let _ = other.emit_to(other.label(), CLEAR_EVENT, window.label());
     }
 }
 
