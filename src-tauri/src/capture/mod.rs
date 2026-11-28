@@ -20,6 +20,13 @@ use linux as platform;
 
 use image::RgbaImage;
 
+/// Whether monitor bounds (`Frame::x/y/width/height`, the cursor position)
+/// are physical pixels. xcap reports logical points on macOS and physical
+/// pixels on Windows and X11; Tauri needs to be told which, or windows land
+/// in the wrong place and at the wrong size on scaled displays (150 %:
+/// 1920 physical pixels are 1280 logical ones).
+pub const BOUNDS_ARE_PHYSICAL: bool = cfg!(not(target_os = "macos"));
+
 /// One captured monitor.
 pub struct Frame {
     /// Pixels at the monitor's physical resolution.
@@ -103,19 +110,27 @@ impl Frame {
     }
 }
 
-/// Bounds of the monitor under the cursor in logical coordinates
-/// (points on macOS): `(x, y, width, height)`. Used to place small windows.
-pub fn monitor_bounds_at_cursor() -> Option<(i32, i32, u32, u32)> {
+/// The monitor under the cursor, for placing small windows: its origin and
+/// width in [`BOUNDS_ARE_PHYSICAL`] units and its scale factor (physical
+/// pixels per logical pixel).
+pub struct MonitorAt {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub scale: f64,
+}
+
+pub fn monitor_at_cursor() -> Option<MonitorAt> {
     let (cx, cy) = platform::cursor_position();
     let monitor = xcap::Monitor::from_point(cx, cy)
         .or_else(|_| primary_monitor())
         .ok()?;
-    Some((
-        monitor.x().ok()?,
-        monitor.y().ok()?,
-        monitor.width().ok()?,
-        monitor.height().ok()?,
-    ))
+    Some(MonitorAt {
+        x: monitor.x().ok()?,
+        y: monitor.y().ok()?,
+        width: monitor.width().ok()?,
+        scale: f64::from(monitor.scale_factor().unwrap_or(1.0)).max(0.1),
+    })
 }
 
 fn primary_monitor() -> xcap::XCapResult<xcap::Monitor> {

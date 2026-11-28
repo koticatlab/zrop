@@ -227,8 +227,6 @@ fn open_overlay(
         WebviewUrl::App("index.html".into()),
     )
     .title("zrop")
-    .position(x as f64, y as f64)
-    .inner_size(width as f64, height as f64)
     .decorations(false)
     .resizable(false)
     .shadow(false)
@@ -238,6 +236,12 @@ fn open_overlay(
     .focused(false)
     .visible(false)
     .build()?;
+    // Position first, then size: on a monitor with a different scale the
+    // OS may resize the window as it moves there, and the size set last
+    // must win.
+    let (position, size) = window_geometry(x, y, width, height, capture::BOUNDS_ARE_PHYSICAL);
+    window.set_position(position)?;
+    window.set_size(size)?;
 
     #[cfg(target_os = "macos")]
     macos::cover_monitor(&window, x, y, width, height)?;
@@ -255,6 +259,29 @@ fn open_overlay(
 }
 
 /// The overlay windows of capture `session`.
+/// Where an overlay goes, from monitor bounds in the units xcap reports:
+/// physical pixels (Windows, X11) or logical points (macOS).
+fn window_geometry(
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    physical: bool,
+) -> (tauri::Position, tauri::Size) {
+    use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
+    if physical {
+        (
+            PhysicalPosition::new(x, y).into(),
+            PhysicalSize::new(width, height).into(),
+        )
+    } else {
+        (
+            LogicalPosition::new(f64::from(x), f64::from(y)).into(),
+            LogicalSize::new(f64::from(width), f64::from(height)).into(),
+        )
+    }
+}
+
 fn overlays(app: &AppHandle, session: u64) -> impl Iterator<Item = WebviewWindow> {
     app.webview_windows()
         .into_iter()
@@ -760,6 +787,19 @@ mod tests {
         assert_eq!(winners, 0);
         drop(first);
         assert!(begin_start().is_some(), "free again once the start is over");
+    }
+
+    #[test]
+    fn overlay_geometry_keeps_the_units_xcap_reports() {
+        use tauri::{Position, Size};
+        // Windows at 150 %: a 2560×1440 px monitor right of the main one.
+        let (p, s) = window_geometry(1920, 0, 2560, 1440, true);
+        assert!(matches!(p, Position::Physical(p) if (p.x, p.y) == (1920, 0)));
+        assert!(matches!(s, Size::Physical(s) if (s.width, s.height) == (2560, 1440)));
+        // macOS: points.
+        let (p, s) = window_geometry(-1280, -200, 1280, 800, false);
+        assert!(matches!(p, Position::Logical(p) if (p.x, p.y) == (-1280.0, -200.0)));
+        assert!(matches!(s, Size::Logical(s) if (s.width, s.height) == (1280.0, 800.0)));
     }
 
     #[test]

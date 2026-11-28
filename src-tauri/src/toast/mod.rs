@@ -77,15 +77,14 @@ pub fn show(app: &AppHandle, notice: Notice) {
 }
 
 fn open(app: &AppHandle) -> tauri::Result<()> {
-    let (x, y, width, _) = crate::capture::monitor_bounds_at_cursor().unwrap_or((0, 0, 1440, 900));
-    let left = x as f64 + width as f64 - WIDTH - MARGIN_RIGHT;
-    let top = y as f64 + MARGIN_TOP;
+    let position = match crate::capture::monitor_at_cursor() {
+        Some(m) => toast_position(&m, crate::capture::BOUNDS_ARE_PHYSICAL),
+        None => tauri::LogicalPosition::new(0.0, MARGIN_TOP).into(),
+    };
 
     // Built hidden; the page calls `toast_ready` once it has rendered.
     let window = WebviewWindowBuilder::new(app, TOAST_LABEL, WebviewUrl::App("toast.html".into()))
         .title("zrop")
-        .position(left, top)
-        .inner_size(WIDTH, HEIGHT)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -96,6 +95,10 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         .accept_first_mouse(true)
         .visible(false)
         .build()?;
+    // Place it on the cursor's monitor first, then size it in logical
+    // pixels so it gets that monitor's scale.
+    window.set_position(position)?;
+    window.set_size(tauri::LogicalSize::new(WIDTH, HEIGHT))?;
 
     #[cfg(target_os = "macos")]
     macos::float(&window)?;
@@ -103,6 +106,20 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(not(target_os = "macos"))]
     drop(window);
     Ok(())
+}
+
+/// The toast's top-left corner: near the top-right of monitor `m`. The
+/// margins and toast size are logical pixels; with physical bounds they are
+/// scaled by the monitor's factor.
+fn toast_position(m: &crate::capture::MonitorAt, physical: bool) -> tauri::Position {
+    let k = if physical { m.scale } else { 1.0 };
+    let left = f64::from(m.x) + f64::from(m.width) - (WIDTH + MARGIN_RIGHT) * k;
+    let top = f64::from(m.y) + MARGIN_TOP * k;
+    if physical {
+        tauri::PhysicalPosition::new(left.round() as i32, top.round() as i32).into()
+    } else {
+        tauri::LogicalPosition::new(left, top).into()
+    }
 }
 
 #[tauri::command]
@@ -198,6 +215,34 @@ mod tests {
             }
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn toast_sits_top_right_in_the_monitor_units() {
+        use crate::capture::MonitorAt;
+        // Windows, 150 %, second monitor at x = 1920 physical.
+        let m = MonitorAt {
+            x: 1920,
+            y: 0,
+            width: 2880,
+            scale: 1.5,
+        };
+        let tauri::Position::Physical(p) = toast_position(&m, true) else {
+            panic!("expected physical");
+        };
+        assert_eq!(p.x, 1920 + 2880 - ((WIDTH + MARGIN_RIGHT) * 1.5) as i32);
+        assert_eq!(p.y, (MARGIN_TOP * 1.5) as i32);
+        // macOS points.
+        let m = MonitorAt {
+            x: 0,
+            y: 0,
+            width: 1440,
+            scale: 2.0,
+        };
+        let tauri::Position::Logical(p) = toast_position(&m, false) else {
+            panic!("expected logical");
+        };
+        assert_eq!((p.x, p.y), (1440.0 - WIDTH - MARGIN_RIGHT, MARGIN_TOP));
     }
 
     #[test]
