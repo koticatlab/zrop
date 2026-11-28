@@ -217,6 +217,7 @@ function renderMarks(): void {
 
 function setTool(next: Tool | null): void {
   commitText();
+  closeMenus();
   tool = next;
   for (const button of toolbar.querySelectorAll<HTMLButtonElement>("[data-tool]")) {
     button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
@@ -236,9 +237,8 @@ function setStyle(next: Partial<typeof style>): void {
   }
   // The dropdown buttons show the current choice.
   toolbar.querySelector<HTMLSpanElement>(".current-color")!.style.background = style.color;
-  const sample = toolbar.querySelector<HTMLSpanElement>(".current-width span")!;
-  sample.style.height = `${style.width}px`;
-  sample.style.background = style.color;
+  // The width sample stays white: it shows thickness, not colour.
+  toolbar.querySelector<HTMLSpanElement>(".current-width span")!.style.height = `${style.width}px`;
 }
 
 // ---- Dropdowns (colour, width)
@@ -535,7 +535,9 @@ toolbar.addEventListener("click", (e) => {
     toggleMenu(button);
     return;
   }
-  if (button.dataset.color || button.dataset.width) closeMenus();
+  // Any other toolbar button (a choice in a menu, another tool, undo, save,
+  // copy) closes the open dropdowns.
+  closeMenus();
   if (button.dataset.action) void finish(button.dataset.action as Action);
   else if (button.dataset.tool) {
     const next = button.dataset.tool as Tool;
