@@ -21,6 +21,7 @@ A cross-platform screenshot tool for Windows, macOS and Linux, built with Rust a
 - On macOS the clipboard gets both PNG and TIFF (`output/macos.rs`), because browsers and many chat apps only read PNG.
 - Global shortcuts live in `src-tauri/src/shortcut.rs`: ⌘1 (Ctrl+1 elsewhere) starts a region capture. They are system-wide, so the combination stops reaching other apps while zrop runs. A shortcut that fails to register is reported in a toast; it does not stop zrop from starting.
 - Tray menu clicks wait `MENU_CLOSE_DELAY` before capturing, so the closing menu stays out of the shot.
+- Monitor bounds from xcap are logical points on macOS but physical pixels on Windows and X11 (`capture::BOUNDS_ARE_PHYSICAL`). Windows placed from them (overlays, the toast) must use Tauri's physical or logical position/size accordingly; set the position first, then the size.
 - Wayland does not allow silent full-screen capture. The portal may show a system prompt. Design flows that work with that prompt; don't try to get around it.
 
 ## Task tracking
