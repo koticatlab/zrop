@@ -130,3 +130,86 @@ body.selecting #hint {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* Annotations: drawn over the frozen screen, clipped to the selection. */
+#marks {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+
+#toolbar {
+  align-items: center;
+}
+
+#toolbar .group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#toolbar .sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: rgb(255 255 255 / 0.18);
+}
+
+#toolbar button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.22);
+}
+
+#toolbar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+
+/* Colour swatches and stroke widths are compact square buttons. */
+#toolbar .swatch,
+#toolbar .width {
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+#toolbar .swatch span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
+}
+
+#toolbar .width span {
+  border-radius: 50%;
+  background: #fff;
+}
+
+#toolbar .custom-color {
+  position: relative;
+  overflow: hidden;
+}
+
+#toolbar .custom-color span {
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+
+#toolbar .custom-color input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#toolbar label.swatch {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+#toolbar label.swatch:hover {
+  background: rgb(255 255 255 / 0.14);
+}

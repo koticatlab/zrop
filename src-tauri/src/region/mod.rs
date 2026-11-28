@@ -15,6 +15,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 use tauri::http::{Response, StatusCode, header};
 use tauri::{
@@ -58,6 +59,13 @@ struct Session {
     /// The app that was in front before the overlays took focus; it gets
     /// focus back when they close.
     previous_app: PreviousApp,
+    /// The overlay the user has started annotating on. Once set, the
+    /// selection stays there: screen mode stops following the cursor and
+    /// other overlays cannot start a new selection.
+    locked_by: Option<usize>,
+    /// Annotations drawn on overlay `.0`, as an RGBA layer the size of the
+    /// cropped selection in physical pixels.
+    layer: Option<(usize, RgbaImage)>,
 }
 
 /// What the user picks on the overlays.
@@ -101,6 +109,8 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
         frames,
         cursor_index,
         previous_app,
+        locked_by: None,
+        layer: None,
     });
 
     let handle = app.clone();
@@ -136,6 +146,8 @@ fn follow_cursor(app: &AppHandle, id: u64, mut current: usize) {
             let state = app.state::<Pending>();
             let guard = state.0.lock().unwrap();
             match guard.as_ref() {
+                // Annotating pins the selection to its screen.
+                Some(session) if session.id == id && session.locked_by.is_some() => None,
                 Some(session) if session.id == id => {
                     session.frames.iter().position(|f| f.contains(cx, cy))
                 }
@@ -282,14 +294,97 @@ pub fn region_ready(window: WebviewWindow, state: State<'_, Pending>) -> Result<
 }
 
 /// A selection has started on the calling overlay: clear the others, so
-/// there is only ever one selection across all screens.
+/// there is only ever one selection across all screens. Returns false, and
+/// clears nothing, when another overlay holds annotations.
 #[tauri::command]
-pub fn region_claim(app: AppHandle, window: WebviewWindow) {
+pub fn region_claim(app: AppHandle, window: WebviewWindow, state: State<'_, Pending>) -> bool {
+    let index = overlay_index(window.label());
+    {
+        let guard = state.0.lock().unwrap();
+        if let Some(locked) = guard.as_ref().and_then(|s| s.locked_by)
+            && Some(locked) != index
+        {
+            return false;
+        }
+    }
     for other in overlays(&app).filter(|w| w.label() != window.label()) {
         // The payload names the overlay that started the selection, so
         // that one can ignore the event if it ever receives it.
         let _ = other.emit_to(other.label(), CLEAR_EVENT, window.label());
     }
+    true
+}
+
+/// The calling overlay has started annotating: pin the selection to it.
+#[tauri::command]
+pub fn region_lock(window: WebviewWindow, state: State<'_, Pending>) {
+    if let Some(index) = overlay_index(window.label())
+        && let Some(session) = state.0.lock().unwrap().as_mut()
+        && session.locked_by.is_none()
+    {
+        session.locked_by = Some(index);
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct PixelRect {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+/// Where `selection` lands in the frame's physical pixels: the exact area
+/// that will be cropped, so the page can draw its annotation layer to match.
+#[tauri::command]
+pub fn region_pixel_rect(
+    window: WebviewWindow,
+    state: State<'_, Pending>,
+    selection: Selection,
+) -> Result<PixelRect, String> {
+    let index = overlay_index(window.label()).ok_or("not an overlay window")?;
+    let guard = state.0.lock().unwrap();
+    let frame = guard
+        .as_ref()
+        .and_then(|session| session.frames.get(index))
+        .ok_or("no region capture in progress")?;
+    let (x, y, width, height) = to_pixels(&selection, frame.image.width(), frame.image.height())
+        .ok_or("empty selection")?;
+    Ok(PixelRect {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
+/// Receive the annotation layer as raw RGBA (the request body), sized by the
+/// `x-width` and `x-height` headers. It is composited onto the crop when the
+/// capture finishes.
+#[tauri::command]
+pub fn region_set_layer(
+    window: WebviewWindow,
+    state: State<'_, Pending>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let index = overlay_index(window.label()).ok_or("not an overlay window")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw RGBA bytes".into());
+    };
+    let dimension = |name: &str| -> Result<u32, String> {
+        request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| format!("missing {name} header"))
+    };
+    let layer = RgbaImage::from_raw(dimension("x-width")?, dimension("x-height")?, bytes.clone())
+        .ok_or("layer size does not match its bytes")?;
+    let mut guard = state.0.lock().unwrap();
+    let session = guard.as_mut().ok_or("no region capture in progress")?;
+    session.layer = Some((index, layer));
+    Ok(())
 }
 
 /// A selection in the overlay's CSS pixels, plus the overlay's own CSS
@@ -325,14 +420,22 @@ pub fn region_finish(
     let index = overlay_index(window.label()).ok_or("not an overlay window")?;
     // Validate before closing the overlays, so a bad selection leaves the
     // user where they were instead of silently dropping the capture.
-    let rect = {
+    let (rect, layer) = {
         let state = app.state::<Pending>();
-        let guard = state.0.lock().unwrap();
-        let frame = guard
-            .as_ref()
-            .and_then(|session| session.frames.get(index))
+        let mut guard = state.0.lock().unwrap();
+        let session = guard.as_mut().ok_or("no region capture in progress")?;
+        let frame = session
+            .frames
+            .get(index)
             .ok_or("no region capture in progress")?;
-        to_pixels(&selection, frame.image.width(), frame.image.height()).ok_or("empty selection")?
+        let rect = to_pixels(&selection, frame.image.width(), frame.image.height())
+            .ok_or("empty selection")?;
+        let layer = session
+            .layer
+            .take()
+            .filter(|(owner, _)| *owner == index)
+            .map(|(_, layer)| layer);
+        (rect, layer)
     };
     let (mut frames, previous_app) = close_overlays(&app).ok_or("no region capture in progress")?;
     if index >= frames.len() {
@@ -341,7 +444,10 @@ pub fn region_finish(
     let frame = frames.swap_remove(index);
     let screen = (frame.x, frame.y, frame.width, frame.height);
     let (x, y, w, h) = rect;
-    let cropped = image::imageops::crop_imm(&frame.image, x, y, w, h).to_image();
+    let mut cropped = image::imageops::crop_imm(&frame.image, x, y, w, h).to_image();
+    if let Some(layer) = layer {
+        composite(&mut cropped, &layer)?;
+    }
 
     match action {
         Action::Copy => {
@@ -407,6 +513,19 @@ fn restore_focus(app: &AppHandle, previous_app: PreviousApp) {
     let _ = (app, previous_app);
 }
 
+/// Draw the annotation layer over the cropped capture (alpha-blended).
+fn composite(cropped: &mut RgbaImage, layer: &RgbaImage) -> Result<(), String> {
+    if cropped.dimensions() != layer.dimensions() {
+        return Err(format!(
+            "annotation layer is {:?}, capture is {:?}",
+            layer.dimensions(),
+            cropped.dimensions()
+        ));
+    }
+    image::imageops::overlay(cropped, layer, 0, 0);
+    Ok(())
+}
+
 /// Map a CSS-pixel selection onto the frame's physical pixels, rounding
 /// outwards and clamping to the image. `None` when nothing is left.
 fn to_pixels(sel: &Selection, img_w: u32, img_h: u32) -> Option<(u32, u32, u32, u32)> {
@@ -436,6 +555,17 @@ mod tests {
             view_width: 2056.0,
             view_height: 1329.0,
         }
+    }
+
+    #[test]
+    fn composite_blends_layer_over_capture() {
+        let mut capture = RgbaImage::from_pixel(2, 1, image::Rgba([0, 0, 255, 255]));
+        let mut layer = RgbaImage::new(2, 1); // fully transparent
+        layer.put_pixel(1, 0, image::Rgba([255, 0, 0, 255]));
+        composite(&mut capture, &layer).unwrap();
+        assert_eq!(capture.get_pixel(0, 0).0, [0, 0, 255, 255]); // untouched
+        assert_eq!(capture.get_pixel(1, 0).0, [255, 0, 0, 255]); // annotated
+        assert!(composite(&mut capture, &RgbaImage::new(3, 1)).is_err());
     }
 
     #[test]

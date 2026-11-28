@@ -9,11 +9,26 @@
   </head>
 
   <body>
-    <!-- Region selection overlay: the frozen screen, a dim layer, and the selection. -->
+    <!-- Capture overlay: the frozen screen, a dim layer, the selection, its annotations and the toolbar. -->
     <canvas id="shot"></canvas>
     <div id="dim"></div>
     <div id="selection" hidden><span id="size"></span></div>
+    <canvas id="marks"></canvas>
     <div id="toolbar" role="toolbar" aria-label="截图操作" hidden>
+      <div class="group" id="tools" aria-label="标注工具">
+        <button type="button" data-tool="line" title="线条（L，按住 Shift 锁定 45°）" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5" /></svg>
+        </button>
+      </div>
+      <span class="sep"></span>
+      <div class="group" id="colors" aria-label="颜色"></div>
+      <span class="sep"></span>
+      <div class="group" id="widths" aria-label="粗细"></div>
+      <span class="sep"></span>
+      <button type="button" data-command="undo" title="撤销（⌘Z）">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
+      </button>
+      <span class="sep"></span>
       <button type="button" data-action="save" title="另存为…（⌘S）">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" /></svg>保存
       </button>
