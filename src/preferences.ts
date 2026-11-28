@@ -206,6 +206,9 @@ async function init(): Promise<void> {
     render();
   });
   fillLanguages(language.setting);
+  // Footer: "zrop 1.0 · © 2026 Zhou Yang", the same version About shows.
+  const about = await invoke<{ version: string; copyright: string }>("app_about");
+  document.querySelector("#footer")!.textContent = `zrop ${about.version} · ${about.copyright}`;
   prefs = await invoke<Prefs>("prefs_get");
   render();
 }

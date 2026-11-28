@@ -12,7 +12,7 @@ const PANEL: crate::panel::Panel = crate::panel::Panel {
     label: PREFS_LABEL,
     page: "preferences.html",
     width: 500.0,
-    height: 440.0,
+    height: 470.0,
 };
 
 /// Open Preferences on the screen the user clicked from, or bring it there.

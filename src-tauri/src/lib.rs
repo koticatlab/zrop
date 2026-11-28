@@ -116,13 +116,9 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         Some("CmdOrCtrl+,"),
     )?;
     let quit = MenuItem::with_id(app, MENU_QUIT, t(i18n::Text::MenuQuit), true, None::<&str>)?;
-    let about = MenuItem::with_id(
-        app,
-        MENU_ABOUT,
-        t(i18n::Text::MenuAbout),
-        true,
-        None::<&str>,
-    )?;
+    // "关于 zrop 1.0": the version people see, right in the menu.
+    let about_text = format!("{} {}", t(i18n::Text::MenuAbout), about::version(app));
+    let about = MenuItem::with_id(app, MENU_ABOUT, about_text, true, None::<&str>)?;
     Menu::with_items(
         app,
         &[
