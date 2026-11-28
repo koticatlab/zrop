@@ -19,6 +19,7 @@ import {
   COLORS,
   WIDTHS,
   constrain,
+  drawAll,
   drawShape,
   hitTest,
   isTiny,
@@ -29,6 +30,7 @@ import {
   fontSize,
   textFont,
   translate,
+  type Backdrop,
   type PenShape,
   type Point,
   type Shape,
@@ -69,6 +71,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   e: "ellipse",
   t: "text",
   p: "pen",
+  m: "mask",
 };
 
 // Custom URI schemes are served as http://<scheme>.localhost on Windows.
@@ -222,6 +225,15 @@ function clearSelection(): void {
 // ---------------------------------------------------------------------------
 // Annotations
 
+/** The frozen screen, for blur areas, with the CSS-to-frame scale. */
+function backdrop(): Backdrop {
+  return {
+    image: shot,
+    scaleX: shot.width / window.innerWidth,
+    scaleY: shot.height / window.innerHeight,
+  };
+}
+
 /** Match the annotation canvas to the window at device resolution. */
 function sizeMarks(): void {
   const dpr = window.devicePixelRatio || 1;
@@ -241,11 +253,9 @@ function renderMarks(): void {
   ctx.beginPath();
   ctx.rect(selected.x, selected.y, selected.width, selected.height);
   ctx.clip();
-  shapes.forEach((shape, i) => {
-    // The text being edited is shown by its field instead.
-    if (i !== editing?.index) drawShape(ctx, shape);
-  });
-  if (draft) drawShape(ctx, draft);
+  // The text being edited is shown by its field instead.
+  drawAll(ctx, shapes, backdrop(), (i) => i === editing?.index);
+  if (draft) drawShape(ctx, draft, backdrop());
   ctx.restore();
   undoButton.disabled = history.length === 0;
 }
@@ -500,7 +510,7 @@ async function uploadLayer(rect: Rect): Promise<void> {
   const sx = frame.width / window.innerWidth;
   const sy = frame.height / window.innerHeight;
   ctx.setTransform(sx, 0, 0, sy, -px.x, -px.y);
-  for (const shape of shapes) drawShape(ctx, shape);
+  drawAll(ctx, shapes, backdrop());
   const pixels = ctx.getImageData(0, 0, px.width, px.height).data;
   await invoke("region_set_layer", new Uint8Array(pixels.buffer), {
     headers: { "x-width": String(px.width), "x-height": String(px.height) },
