@@ -327,39 +327,73 @@ function drawPen(ctx: CanvasRenderingContext2D, points: Point[], width: number):
   ctx.stroke();
 }
 
-/** Blur cell size (CSS px) for each width setting: light, medium, heavy. */
-function blurCell(width: number): number {
+/** Smallest blur cell (CSS px) for each width setting: light, medium,
+ *  heavy. Only matters for small areas; see `blurCell`. */
+function minBlurCell(width: number): number {
   return Math.round(width * 2.5 + 1); // 6, 11, 16 for the three widths
 }
 
-let blurScratch: HTMLCanvasElement | null = null;
+/** At most this many cells across the shorter side of a blur area. */
+const MAX_CELLS_ACROSS = 3;
 
-/** Blur the frozen screen inside the shape: shrink that area to one pixel
- *  per cell, then stretch it back with smoothing. The detail is gone, so
- *  the result cannot be turned back into the original. Works in every
- *  WebKit, unlike the canvas `filter` property. */
+/** Blur cell size (CSS px) for a w × h area. A fixed size is not enough:
+ *  a big glyph spans many fixed cells and stays readable. Tying the cell to
+ *  the area means its shorter side is never more than three cells, which
+ *  is too coarse for any glyph or shape inside to survive, at any size. */
+export function blurCell(width: number, w: number, h: number): number {
+  return Math.max(minBlurCell(width), Math.min(w, h) / MAX_CELLS_ACROSS);
+}
+
+let scratchA: HTMLCanvasElement | null = null;
+let scratchB: HTMLCanvasElement | null = null;
+
+/** Blur the frozen screen inside the shape so nothing in it can be read:
+ *  average the area down to a few cells, then stretch those back with
+ *  smoothing. The detail is discarded, so it cannot be recovered.
+ *
+ *  The shrinking halves the image step by step. A single large drawImage
+ *  shrink samples a few source pixels instead of averaging them, which
+ *  keeps far more of the original shape. Works in every WebKit, unlike
+ *  the canvas `filter` property. */
 function drawBlur(ctx: CanvasRenderingContext2D, shape: StrokeShape, backdrop: Backdrop): void {
   const x = Math.min(shape.from.x, shape.to.x);
   const y = Math.min(shape.from.y, shape.to.y);
   const w = Math.abs(shape.to.x - shape.from.x);
   const h = Math.abs(shape.to.y - shape.from.y);
   if (w < 1 || h < 1) return;
-  const cell = blurCell(shape.style.width);
-  const tw = Math.max(1, Math.ceil(w / cell));
-  const th = Math.max(1, Math.ceil(h / cell));
+  const cell = blurCell(shape.style.width, w, h);
+  const tw = Math.max(1, Math.round(w / cell));
+  const th = Math.max(1, Math.round(h / cell));
 
-  blurScratch ??= document.createElement("canvas");
-  blurScratch.width = tw;
-  blurScratch.height = th;
-  const small = blurScratch.getContext("2d")!;
-  small.imageSmoothingEnabled = true;
-  small.imageSmoothingQuality = "high";
   const { image, scaleX, scaleY } = backdrop;
-  small.drawImage(image, x * scaleX, y * scaleY, w * scaleX, h * scaleY, 0, 0, tw, th);
+  scratchA ??= document.createElement("canvas");
+  scratchB ??= document.createElement("canvas");
+  let from = scratchA;
+  let to = scratchB;
+  // Start from the area at full (frame) resolution.
+  let cw = Math.max(1, Math.round(w * scaleX));
+  let ch = Math.max(1, Math.round(h * scaleY));
+  from.width = cw;
+  from.height = ch;
+  from.getContext("2d")!.drawImage(image, x * scaleX, y * scaleY, w * scaleX, h * scaleY, 0, 0, cw, ch);
+  // Halve until one more halving would pass the target, then finish.
+  while (cw > tw || ch > th) {
+    const nw = Math.max(tw, Math.floor(cw / 2));
+    const nh = Math.max(th, Math.floor(ch / 2));
+    to.width = nw;
+    to.height = nh;
+    const c = to.getContext("2d")!;
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(from, 0, 0, cw, ch, 0, 0, nw, nh);
+    [from, to] = [to, from];
+    cw = nw;
+    ch = nh;
+  }
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(blurScratch, 0, 0, tw, th, x, y, w, h);
+  ctx.drawImage(from, 0, 0, cw, ch, x, y, w, h);
 }
 
 /** The box around a shape (CSS px), including its stroke. */
