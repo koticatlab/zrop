@@ -12,14 +12,21 @@
     <main>
       <section aria-labelledby="shortcuts-title">
         <h2 id="shortcuts-title">快捷键</h2>
-        <div class="row">
+        <div class="row" data-action="region">
           <span class="label">框选截屏</span>
-          <span class="value" id="region-shortcut"></span>
+          <span class="controls">
+            <button type="button" class="recorder" title="点击后按下新的快捷键"></button>
+            <button type="button" class="clear" title="清除">×</button>
+          </span>
         </div>
-        <div class="row">
+        <div class="row" data-action="screen">
           <span class="label">截取全屏</span>
-          <span class="value" id="screen-shortcut"></span>
+          <span class="controls">
+            <button type="button" class="recorder" title="点击后按下新的快捷键"></button>
+            <button type="button" class="clear" title="清除">×</button>
+          </span>
         </div>
+        <p class="message" id="shortcut-message" role="status" aria-live="polite"></p>
       </section>
     </main>
   </body>
