@@ -36,11 +36,11 @@ The tray icon is `src-tauri/icons/tray-template.png`: the approved 36 × 36 px t
 
 Run `npm run build`, and in `src-tauri/` run `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test`. Fix any warnings before opening the PR.
 
-CI (`.github/workflows/build.yml`) runs the same checks on macOS only, with clippy warnings treated as errors. It is a safety net after merging, not a gate: run the checks above locally before every PR. Windows and Linux jobs are off until those platforms can be checked by hand; keep the per-OS code compiling anyway (`#[cfg]` guards, no unused items on other targets), so they can be switched back on.
+There is no CI: these local checks are the only gate, so run them before every PR. Only macOS is built and tested for now; keep the Windows and Linux code compiling anyway (`#[cfg]` guards, nothing left unused on other targets), so those platforms can be picked up again.
 
 ## Pull requests
 
 - Open one PR per ticket, from a branch named `feat/ZROP-n-short-name` (or `fix/`, `docs/`). PR titles follow the commit format above, with the key in the title.
 - When one ticket builds on another that hasn't merged yet, stack its PR on the earlier ticket's branch.
-- Once the local checks pass, the author merges the PR without waiting for CI. If CI then fails on `main`, fix it in a follow-up PR straight away. Use a merge commit, not squash, so a PR stacked on top can be retargeted to `main` cleanly. With stacked PRs, merge the bottom one first. Never push to `main` directly.
+- Once the local checks pass, the author merges the PR. Use a merge commit, not squash, so a PR stacked on top can be retargeted to `main` cleanly. With stacked PRs, merge the bottom one first. Never push to `main` directly.
 - Things that can only be checked by hand (tray clicks, the overlay, permission prompts) go in the PR description as a test checklist.
