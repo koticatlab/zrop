@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 type Notice =
-  | { kind: "saved"; path: string; dir: string; copied: boolean }
+  | { kind: "saved"; path: string; dir: string }
   | { kind: "copied" }
   | { kind: "nopermission"; dir: string }
   | { kind: "failed"; message: string };
@@ -35,7 +35,7 @@ function render(notice: Notice): number {
   switch (notice.kind) {
     case "saved":
       icon.textContent = "✓";
-      title.textContent = notice.copied ? "已保存，并已复制到剪贴板" : "已保存";
+      title.textContent = "已保存";
       detail.textContent = notice.path.split("/").pop() + " · " + notice.dir;
       detail.title = notice.path;
       action.textContent = "在访达中显示";

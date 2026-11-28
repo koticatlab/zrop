@@ -1,6 +1,7 @@
-//! Region capture: freeze every monitor, cover each with a borderless
-//! overlay window showing its frozen image, and let the user drag a
-//! rectangle on any one of them. The selection stays on screen until the
+//! Screen capture UI: freeze every monitor, cover each with a borderless
+//! overlay window showing its frozen image, and let the user pick what to
+//! capture on any one of them: a dragged rectangle ([`Mode::Region`]) or a
+//! whole screen ([`Mode::Screen`]). The selection stays on screen until the
 //! user picks an action: save to a file or copy to the clipboard.
 //!
 //! Each frozen frame is served to its overlay as raw RGBA through the
@@ -38,6 +39,7 @@ fn overlay_index(label: &str) -> Option<usize> {
 
 /// A region capture in progress.
 struct Session {
+    mode: Mode,
     /// One frozen frame per monitor, indexed like the overlay labels.
     frames: Vec<Frame>,
     /// The monitor the cursor was on; its overlay takes keyboard focus.
@@ -45,6 +47,16 @@ struct Session {
     /// The app that was in front before the overlays took focus; it gets
     /// focus back when they close.
     previous_app: PreviousApp,
+}
+
+/// What the user picks on the overlays.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Drag a rectangle on any screen.
+    Region,
+    /// Choose a whole screen; the one under the cursor starts selected.
+    Screen,
 }
 
 /// The app that had focus before the overlay (macOS process id).
@@ -56,7 +68,7 @@ pub struct Pending(Mutex<Option<Session>>);
 
 /// Start a region capture. Called off the main thread, after the tray menu
 /// has had time to close.
-pub fn start(app: &AppHandle) -> Result<(), String> {
+pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     let state = app.state::<Pending>();
     if state.0.lock().unwrap().is_some() || overlays(app).next().is_some() {
         return Ok(()); // already selecting
@@ -72,6 +84,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
     let previous_app = None;
     *state.0.lock().unwrap() = Some(Session {
+        mode,
         frames,
         cursor_index,
         previous_app,
@@ -170,6 +183,9 @@ pub struct FrameInfo {
     index: usize,
     width: u32,
     height: u32,
+    mode: Mode,
+    /// Whether this overlay covers the screen the cursor was on.
+    active: bool,
 }
 
 /// Which frame the calling overlay should paint, and its physical size.
@@ -177,14 +193,17 @@ pub struct FrameInfo {
 pub fn region_frame(window: WebviewWindow, state: State<'_, Pending>) -> Result<FrameInfo, String> {
     let index = overlay_index(window.label()).ok_or("not an overlay window")?;
     let guard = state.0.lock().unwrap();
-    let frame = guard
-        .as_ref()
-        .and_then(|session| session.frames.get(index))
+    let session = guard.as_ref().ok_or("no region capture in progress")?;
+    let frame = session
+        .frames
+        .get(index)
         .ok_or("no region capture in progress")?;
     Ok(FrameInfo {
         index,
         width: frame.image.width(),
         height: frame.image.height(),
+        mode: session.mode,
+        active: index == session.cursor_index,
     })
 }
 
@@ -287,7 +306,7 @@ pub fn region_finish(
                 let result = save_dialog::save_as(&app, &cropped, screen);
                 restore_focus(&app, previous_app);
                 match result {
-                    Ok(Some(path)) => crate::report(&app, Ok(Notice::saved(path, false))),
+                    Ok(Some(path)) => crate::report(&app, Ok(Notice::saved(path))),
                     Ok(None) => {} // cancelled in the panel
                     Err(SaveError::PermissionDenied(path)) => {
                         crate::report(&app, Ok(Notice::no_permission(&path)))

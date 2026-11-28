@@ -87,8 +87,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            MENU_FULLSCREEN => capture_fullscreen(app.clone()),
-            MENU_REGION => capture_region(app.clone()),
+            MENU_FULLSCREEN => start_capture(app.clone(), region::Mode::Screen),
+            MENU_REGION => start_capture(app.clone(), region::Mode::Region),
             MENU_QUIT => app.exit(0),
             _ => {}
         })
@@ -96,20 +96,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn capture_fullscreen(app: AppHandle) {
+/// Open the capture overlays once the tray menu has had time to close.
+fn start_capture(app: AppHandle, mode: region::Mode) {
     std::thread::spawn(move || {
         std::thread::sleep(MENU_CLOSE_DELAY);
-        let result = capture::capture_monitor_at_cursor()
-            .and_then(|f| output::save_and_copy(&f.image))
-            .map(|path| toast::Notice::saved(path, true));
-        report(&app, result);
-    });
-}
-
-fn capture_region(app: AppHandle) {
-    std::thread::spawn(move || {
-        std::thread::sleep(MENU_CLOSE_DELAY);
-        if let Err(err) = region::start(&app) {
+        if let Err(err) = region::start(&app, mode) {
             report(&app, Err(err));
         }
     });
@@ -182,7 +173,8 @@ mod tests {
     #[test]
     #[ignore]
     fn capture_writes_png() {
-        let frame = capture::capture_monitor_at_cursor().expect("capture");
+        let (frames, cursor_index) = capture::capture_all_monitors().expect("capture");
+        let frame = &frames[cursor_index];
         assert!(frame.image.width() >= frame.width);
         let out = std::env::temp_dir().join("zrop-selftest.png");
         frame.image.save(&out).expect("save");

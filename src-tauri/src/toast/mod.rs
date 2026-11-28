@@ -28,12 +28,8 @@ const MARGIN_TOP: f64 = 30.0;
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Notice {
-    /// Saved to `path`; `copied` when the clipboard has it too.
-    Saved {
-        path: String,
-        dir: String,
-        copied: bool,
-    },
+    /// Saved to `path`, in the folder shown as `dir`.
+    Saved { path: String, dir: String },
     /// Copied to the clipboard only.
     Copied,
     /// macOS refused to write to `dir`; the user has to allow it in
@@ -44,12 +40,11 @@ pub enum Notice {
 }
 
 impl Notice {
-    pub fn saved(path: PathBuf, copied: bool) -> Self {
+    pub fn saved(path: PathBuf) -> Self {
         let dir = path.parent().map(display_path).unwrap_or_default();
         Notice::Saved {
             path: path.to_string_lossy().into_owned(),
             dir,
-            copied,
         }
     }
 }
@@ -172,12 +167,11 @@ mod tests {
     #[test]
     fn saved_notice_shows_home_as_tilde() {
         let home = dirs::home_dir().unwrap();
-        let notice = Notice::saved(home.join("Pictures/zrop/a.png"), false);
+        let notice = Notice::saved(home.join("Pictures/zrop/a.png"));
         match notice {
-            Notice::Saved { dir, path, copied } => {
+            Notice::Saved { dir, path } => {
                 assert_eq!(dir, "~/Pictures/zrop");
                 assert!(path.ends_with("Pictures/zrop/a.png"));
-                assert!(!copied);
             }
             other => panic!("unexpected {other:?}"),
         }
