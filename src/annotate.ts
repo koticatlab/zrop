@@ -9,7 +9,7 @@ export interface Point {
   y: number;
 }
 
-export type Tool = "line" | "arrow";
+export type Tool = "line" | "arrow" | "rect" | "ellipse";
 
 export interface Style {
   color: string;
@@ -52,10 +52,15 @@ export function saveStyle(style: Style): void {
   }
 }
 
-/** With Shift held, snap a line or arrow to the nearest 45°. */
-export function constrain(_tool: Tool, from: Point, to: Point): Point {
+/** With Shift held: snap a line or arrow to the nearest 45°, and make a
+ *  box a square and an ellipse a circle. */
+export function constrain(tool: Tool, from: Point, to: Point): Point {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
+  if (tool === "rect" || tool === "ellipse") {
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    return { x: from.x + Math.sign(dx || 1) * side, y: from.y + Math.sign(dy || 1) * side };
+  }
   const step = Math.PI / 4;
   const angle = Math.round(Math.atan2(dy, dx) / step) * step;
   const length = Math.hypot(dx, dy);
@@ -64,7 +69,10 @@ export function constrain(_tool: Tool, from: Point, to: Point): Point {
 
 /** Too small to be deliberate: a click rather than a drag. */
 export function isTiny(shape: Shape): boolean {
-  return Math.hypot(shape.to.x - shape.from.x, shape.to.y - shape.from.y) < 3;
+  const dx = Math.abs(shape.to.x - shape.from.x);
+  const dy = Math.abs(shape.to.y - shape.from.y);
+  if (shape.tool === "rect" || shape.tool === "ellipse") return dx < 3 || dy < 3;
+  return Math.hypot(dx, dy) < 3;
 }
 
 export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape): void {
@@ -84,6 +92,24 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape): void {
     case "arrow":
       drawArrow(ctx, shape.from, shape.to, shape.style.width);
       break;
+    case "rect": {
+      const x = Math.min(shape.from.x, shape.to.x);
+      const y = Math.min(shape.from.y, shape.to.y);
+      ctx.beginPath();
+      ctx.rect(x, y, Math.abs(shape.to.x - shape.from.x), Math.abs(shape.to.y - shape.from.y));
+      ctx.stroke();
+      break;
+    }
+    case "ellipse": {
+      const rx = Math.abs(shape.to.x - shape.from.x) / 2;
+      const ry = Math.abs(shape.to.y - shape.from.y) / 2;
+      const cx = Math.min(shape.from.x, shape.to.x) + rx;
+      const cy = Math.min(shape.from.y, shape.to.y) + ry;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
   }
   ctx.restore();
 }

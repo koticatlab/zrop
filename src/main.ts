@@ -52,7 +52,7 @@ const MIN_SIZE = 3;
 /** Gap between the selection and the toolbar, and from the screen edge. */
 const GAP = 8;
 /** Single-key shortcuts for the annotation tools. */
-const TOOL_KEYS: Record<string, Tool> = { l: "line", a: "arrow" };
+const TOOL_KEYS: Record<string, Tool> = { r: "rect", e: "ellipse", l: "line", a: "arrow" };
 
 // Custom URI schemes are served as http://<scheme>.localhost on Windows.
 const FRAME_BASE = navigator.userAgent.includes("Windows")
