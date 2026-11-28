@@ -361,3 +361,25 @@ function drawBlur(ctx: CanvasRenderingContext2D, shape: StrokeShape, backdrop: B
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(blurScratch, 0, 0, tw, th, x, y, w, h);
 }
+
+/** The box around a shape (CSS px), including its stroke. */
+export function shapeBounds(
+  ctx: CanvasRenderingContext2D,
+  shape: Shape,
+): { x: number; y: number; width: number; height: number } {
+  if (shape.tool === "text") return textBounds(ctx, shape);
+  const points = shape.tool === "pen" ? shape.points : [shape.from, shape.to];
+  const pad = shape.tool === "mask" ? 0 : shape.style.width / 2;
+  // An arrowhead reaches past the line's own width.
+  const extra = shape.tool === "arrow" ? Math.max(10, shape.style.width * 4) / 2 : 0;
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs) - pad - extra;
+  const y = Math.min(...ys) - pad - extra;
+  return {
+    x,
+    y,
+    width: Math.max(...xs) + pad + extra - x,
+    height: Math.max(...ys) + pad + extra - y,
+  };
+}

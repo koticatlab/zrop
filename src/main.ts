@@ -22,6 +22,7 @@ import {
   drawAll,
   drawShape,
   hitTest,
+  shapeBounds,
   isTiny,
   PEN_MIN_STEP,
   loadStyle,
@@ -102,6 +103,8 @@ let style = loadStyle();
 const shapes: Shape[] = [];
 /** The shape being drawn right now. */
 let draft: StrokeShape | PenShape | null = null;
+/** The annotation clicked last; Backspace deletes it. */
+let picked: number | null = null;
 /** Earlier versions of `shapes`, newest last, for undo. */
 const history: Shape[][] = [];
 /** An annotation being dragged to a new place. */
@@ -256,6 +259,7 @@ function renderMarks(): void {
   // The text being edited is shown by its field instead.
   drawAll(ctx, shapes, backdrop(), (i) => i === editing?.index);
   if (draft) drawShape(ctx, draft, backdrop());
+  if (picked !== null && picked !== editing?.index && shapes[picked]) drawPicked(ctx, shapes[picked]);
   ctx.restore();
   undoButton.disabled = history.length === 0;
 }
@@ -339,9 +343,36 @@ function checkpoint(snapshot: Shape[] = shapes): void {
   history.push(structuredClone(snapshot));
 }
 
+/** Mark the picked annotation with a dashed box (on screen only; it is
+ *  never part of the saved image). */
+function drawPicked(ctx: CanvasRenderingContext2D, shape: Shape): void {
+  const b = shapeBounds(ctx, shape);
+  const pad = 4;
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  // Dark under light, so the box shows on any background.
+  ctx.strokeStyle = "rgb(0 0 0 / 0.6)";
+  ctx.strokeRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2);
+  ctx.lineDashOffset = 3.5;
+  ctx.strokeStyle = "#fff";
+  ctx.strokeRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2);
+  ctx.restore();
+}
+
+/** Delete the picked annotation (undoable). */
+function deletePicked(): void {
+  if (picked === null || !shapes[picked]) return;
+  checkpoint();
+  shapes.splice(picked, 1);
+  picked = null;
+  renderMarks();
+}
+
 /** Go back one step: an added, moved, edited or deleted annotation. */
 function undo(): void {
   commitText();
+  picked = null;
   const previous = history.pop();
   if (!previous) return;
   shapes.splice(0, shapes.length, ...previous);
@@ -446,7 +477,10 @@ function commitText(): void {
     const changed =
       text !== old.text || textStyle.color !== old.style.color || textStyle.width !== old.style.width;
     if (changed) checkpoint();
-    if (!text) shapes.splice(index, 1);
+    if (!text) {
+      shapes.splice(index, 1);
+      picked = null;
+    }
     else if (changed) shapes[index] = shape;
   }
   showStyle(style);
@@ -571,9 +605,16 @@ window.addEventListener("pointerdown", (e) => {
     if (hit !== null) {
       e.preventDefault();
       moving = { index: hit, start: p, original: shapes[hit], before: structuredClone(shapes), moved: false };
+      picked = hit;
+      renderMarks();
       document.documentElement.setPointerCapture?.(e.pointerId);
       return;
     }
+  }
+  // Anything else (empty space, a new annotation) un-picks.
+  if (picked !== null) {
+    picked = null;
+    renderMarks();
   }
 
   // Drawing an annotation inside the selection.
@@ -731,6 +772,11 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (!selected) return;
+  if ((e.key === "Backspace" || e.key === "Delete") && picked !== null) {
+    e.preventDefault();
+    deletePicked();
+    return;
+  }
   const command = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
   if (command && key === "z") {
