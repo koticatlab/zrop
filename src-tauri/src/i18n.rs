@@ -130,11 +130,11 @@ pub fn text(lang: Lang, key: Text) -> &'static str {
         (MenuAbout, Fi) | (AboutTitle, Fi) => "Tietoja: zrop",
         (MenuAbout, Es) | (AboutTitle, Es) => "Acerca de zrop",
 
-        (MenuPrefs, ZhHans) => "首选项…",
-        (MenuPrefs, ZhHant) => "偏好設定…",
-        (MenuPrefs, En) => "Preferences…",
-        (MenuPrefs, Fi) => "Asetukset…",
-        (MenuPrefs, Es) => "Preferencias…",
+        (MenuPrefs, ZhHans) => "首选项",
+        (MenuPrefs, ZhHant) => "偏好設定",
+        (MenuPrefs, En) => "Preferences",
+        (MenuPrefs, Fi) => "Asetukset",
+        (MenuPrefs, Es) => "Preferencias",
 
         (MenuQuit, ZhHans) => "退出",
         (MenuQuit, ZhHant) => "結束",
