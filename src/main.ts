@@ -19,15 +19,20 @@ import {
   COLORS,
   WIDTHS,
   constrain,
+  drawAll,
   drawShape,
   hitTest,
+  shapeBounds,
   isTiny,
+  PEN_MIN_STEP,
   loadStyle,
   saveStyle,
   LINE_HEIGHT,
   fontSize,
   textFont,
   translate,
+  type Backdrop,
+  type PenShape,
   type Point,
   type Shape,
   type StrokeShape,
@@ -60,7 +65,15 @@ const MIN_SIZE = 3;
 /** Gap between the selection and the toolbar, and from the screen edge. */
 const GAP = 8;
 /** Single-key shortcuts for the annotation tools. */
-const TOOL_KEYS: Record<string, Tool> = { r: "rect", e: "ellipse", l: "line", a: "arrow", t: "text" };
+const TOOL_KEYS: Record<string, Tool> = {
+  l: "line",
+  a: "arrow",
+  r: "rect",
+  e: "ellipse",
+  t: "text",
+  p: "pen",
+  m: "mask",
+};
 
 // Custom URI schemes are served as http://<scheme>.localhost on Windows.
 const FRAME_BASE = navigator.userAgent.includes("Windows")
@@ -76,6 +89,7 @@ const hint = document.querySelector<HTMLDivElement>("#hint")!;
 const colorsEl = document.querySelector<HTMLDivElement>("#colors")!;
 const widthsEl = document.querySelector<HTMLDivElement>("#widths")!;
 const undoButton = toolbar.querySelector<HTMLButtonElement>('[data-command="undo"]')!;
+const redoButton = toolbar.querySelector<HTMLButtonElement>('[data-command="redo"]')!;
 
 let frame: FrameInfo | null = null;
 /** Where the current drag started; null when not dragging. */
@@ -89,9 +103,20 @@ let tool: Tool | null = null;
 let style = loadStyle();
 const shapes: Shape[] = [];
 /** The shape being drawn right now. */
-let draft: StrokeShape | null = null;
-/** Earlier versions of `shapes`, newest last, for undo. */
+let draft: StrokeShape | PenShape | null = null;
+/** The annotation clicked last; Backspace deletes it. */
+let picked: number | null = null;
+/** Earlier versions of `shapes`, newest last, for undo.
+ *
+ *  Versions are shallow copies of the array: they share the shape objects,
+ *  which are frozen once committed (see `settle`) and never changed in
+ *  place, since every edit builds a new shape. A version therefore costs
+ *  one reference per shape, not a copy of every point, and the history is
+ *  capped at MAX_HISTORY versions. */
 const history: Shape[][] = [];
+const MAX_HISTORY = 100;
+/** Versions undone, newest last, for redo. Cleared by any new change. */
+const future: Shape[][] = [];
 /** An annotation being dragged to a new place. */
 let moving: {
   index: number;
@@ -213,6 +238,15 @@ function clearSelection(): void {
 // ---------------------------------------------------------------------------
 // Annotations
 
+/** The frozen screen, for blur areas, with the CSS-to-frame scale. */
+function backdrop(): Backdrop {
+  return {
+    image: shot,
+    scaleX: shot.width / window.innerWidth,
+    scaleY: shot.height / window.innerHeight,
+  };
+}
+
 /** Match the annotation canvas to the window at device resolution. */
 function sizeMarks(): void {
   const dpr = window.devicePixelRatio || 1;
@@ -232,13 +266,13 @@ function renderMarks(): void {
   ctx.beginPath();
   ctx.rect(selected.x, selected.y, selected.width, selected.height);
   ctx.clip();
-  shapes.forEach((shape, i) => {
-    // The text being edited is shown by its field instead.
-    if (i !== editing?.index) drawShape(ctx, shape);
-  });
-  if (draft) drawShape(ctx, draft);
+  // The text being edited is shown by its field instead.
+  drawAll(ctx, shapes, backdrop(), (i) => i === editing?.index);
+  if (draft) drawShape(ctx, draft, backdrop());
+  if (picked !== null && picked !== editing?.index && shapes[picked]) drawPicked(ctx, shapes[picked]);
   ctx.restore();
   undoButton.disabled = history.length === 0;
+  redoButton.disabled = future.length === 0;
 }
 
 function setTool(next: Tool | null): void {
@@ -315,17 +349,74 @@ function lock(): void {
   void invoke("region_lock");
 }
 
+/** Freeze a shape as it enters `shapes`: undo history shares shape objects
+ *  between versions, so a committed shape must never change in place. */
+function settle<S extends Shape>(shape: S): S {
+  Object.freeze(shape.style);
+  if (shape.tool === "pen") {
+    shape.points.forEach((p) => Object.freeze(p));
+    Object.freeze(shape.points);
+  } else if (shape.tool === "text") {
+    Object.freeze(shape.at);
+  } else {
+    Object.freeze(shape.from);
+    Object.freeze(shape.to);
+  }
+  return Object.freeze(shape);
+}
+
 /** Remember the annotations as they are now, before changing them. */
-function checkpoint(snapshot: Shape[] = shapes): void {
-  history.push(structuredClone(snapshot));
+function checkpoint(snapshot: Shape[] = shapes.slice()): void {
+  history.push(snapshot);
+  if (history.length > MAX_HISTORY) history.shift(); // drop the oldest step
+  future.length = 0; // a new change ends the redo trail
+}
+
+/** Mark the picked annotation with a dashed box (on screen only; it is
+ *  never part of the saved image). */
+function drawPicked(ctx: CanvasRenderingContext2D, shape: Shape): void {
+  const b = shapeBounds(ctx, shape);
+  const pad = 4;
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  // Dark under light, so the box shows on any background.
+  ctx.strokeStyle = "rgb(0 0 0 / 0.6)";
+  ctx.strokeRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2);
+  ctx.lineDashOffset = 3.5;
+  ctx.strokeStyle = "#fff";
+  ctx.strokeRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2);
+  ctx.restore();
+}
+
+/** Delete the picked annotation (undoable). */
+function deletePicked(): void {
+  if (picked === null || !shapes[picked]) return;
+  checkpoint();
+  shapes.splice(picked, 1);
+  picked = null;
+  renderMarks();
 }
 
 /** Go back one step: an added, moved, edited or deleted annotation. */
 function undo(): void {
   commitText();
+  picked = null;
   const previous = history.pop();
   if (!previous) return;
+  future.push(shapes.slice());
   shapes.splice(0, shapes.length, ...previous);
+  renderMarks();
+}
+
+/** Go forward one step again, after an undo. */
+function redo(): void {
+  commitText();
+  picked = null;
+  const next = future.pop();
+  if (!next) return;
+  history.push(shapes.slice());
+  shapes.splice(0, shapes.length, ...next);
   renderMarks();
 }
 
@@ -356,8 +447,23 @@ function startText(at: Point, index: number | null = null): void {
   field.style.top = `${at.y}px`;
   styleField(field, textStyle);
   field.addEventListener("input", () => fitText(field));
+  // An input method (Chinese pinyin, Japanese, …) uses Enter to pick a
+  // candidate and Esc to drop the composition. Those keys belong to it
+  // while it is composing, and must not finish or discard the text.
+  let composing = false;
+  field.addEventListener("compositionstart", () => {
+    composing = true;
+  });
+  field.addEventListener("compositionend", () => {
+    // WebKit sends the Enter that confirms a candidate after this event,
+    // so only stop treating keys as the input method's on the next turn.
+    setTimeout(() => {
+      composing = false;
+    });
+  });
   field.addEventListener("keydown", (e) => {
     e.stopPropagation(); // typing must not trigger the overlay's shortcuts
+    if (isComposing(e, composing)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       discardText();
@@ -394,6 +500,13 @@ function textAt(p: Point): number | null {
   return null;
 }
 
+/** Whether a key press belongs to an input method that is composing text.
+ *  WebKit reports the confirming Enter with isComposing false but keyCode
+ *  229, so all three signals are checked. */
+function isComposing(e: KeyboardEvent, composing: boolean): boolean {
+  return composing || e.isComposing || e.keyCode === 229;
+}
+
 /** Grow the field with its text, so what you type is laid out like the
  *  final annotation. */
 function fitText(field: HTMLTextAreaElement): void {
@@ -420,15 +533,18 @@ function commitText(): void {
   if (index === null) {
     if (text) {
       checkpoint();
-      shapes.push(shape);
+      shapes.push(settle(shape));
     }
   } else {
     const old = shapes[index] as TextShape;
     const changed =
       text !== old.text || textStyle.color !== old.style.color || textStyle.width !== old.style.width;
     if (changed) checkpoint();
-    if (!text) shapes.splice(index, 1);
-    else if (changed) shapes[index] = shape;
+    if (!text) {
+      shapes.splice(index, 1);
+      picked = null;
+    }
+    else if (changed) shapes[index] = settle(shape);
   }
   showStyle(style);
   renderMarks();
@@ -491,7 +607,7 @@ async function uploadLayer(rect: Rect): Promise<void> {
   const sx = frame.width / window.innerWidth;
   const sy = frame.height / window.innerHeight;
   ctx.setTransform(sx, 0, 0, sy, -px.x, -px.y);
-  for (const shape of shapes) drawShape(ctx, shape);
+  drawAll(ctx, shapes, backdrop());
   const pixels = ctx.getImageData(0, 0, px.width, px.height).data;
   await invoke("region_set_layer", new Uint8Array(pixels.buffer), {
     headers: { "x-width": String(px.width), "x-height": String(px.height) },
@@ -551,10 +667,17 @@ window.addEventListener("pointerdown", (e) => {
     const hit = shapeAt(p);
     if (hit !== null) {
       e.preventDefault();
-      moving = { index: hit, start: p, original: shapes[hit], before: structuredClone(shapes), moved: false };
+      moving = { index: hit, start: p, original: shapes[hit], before: shapes.slice(), moved: false };
+      picked = hit;
+      renderMarks();
       document.documentElement.setPointerCapture?.(e.pointerId);
       return;
     }
+  }
+  // Anything else (empty space, a new annotation) un-picks.
+  if (picked !== null) {
+    picked = null;
+    renderMarks();
   }
 
   // Drawing an annotation inside the selection.
@@ -566,7 +689,10 @@ window.addEventListener("pointerdown", (e) => {
       return;
     }
     lock();
-    draft = { tool, style: { ...style }, from: p, to: p };
+    draft =
+      tool === "pen"
+        ? { tool, style: { ...style }, points: [p] }
+        : { tool, style: { ...style }, from: p, to: p };
     document.documentElement.setPointerCapture?.(e.pointerId);
     return;
   }
@@ -610,7 +736,7 @@ window.addEventListener("pointermove", (e) => {
     if (!moving.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
     if (!moving.moved) lock();
     moving.moved = true;
-    shapes[moving.index] = translate(moving.original, dx, dy);
+    shapes[moving.index] = settle(translate(moving.original, dx, dy));
     renderMarks();
     return;
   }
@@ -620,7 +746,13 @@ window.addEventListener("pointermove", (e) => {
   }
   if (draft) {
     const p = pointOf(e);
-    draft.to = e.shiftKey ? constrain(draft.tool, draft.from, p) : p;
+    if (draft.tool === "pen") {
+      const last = draft.points[draft.points.length - 1];
+      if (Math.hypot(p.x - last.x, p.y - last.y) < PEN_MIN_STEP) return;
+      draft.points.push(p);
+    } else {
+      draft.to = e.shiftKey ? constrain(draft.tool, draft.from, p) : p;
+    }
     renderMarks();
     return;
   }
@@ -645,9 +777,10 @@ window.addEventListener("pointerup", (e) => {
     return;
   }
   if (draft) {
-    if (!isTiny(draft)) {
+    // A freehand click is a dot, so it is always kept.
+    if (draft.tool === "pen" || !isTiny(draft)) {
       checkpoint();
-      shapes.push(draft);
+      shapes.push(settle(draft));
     }
     draft = null;
     renderMarks();
@@ -683,6 +816,7 @@ toolbar.addEventListener("click", (e) => {
   } else if (button.dataset.color) setStyle({ color: button.dataset.color });
   else if (button.dataset.width) setStyle({ width: Number(button.dataset.width) });
   else if (button.dataset.command === "undo") undo();
+  else if (button.dataset.command === "redo") redo();
 });
 
 // Right click clears the selection, or cancels when there is none. Once
@@ -702,9 +836,17 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (!selected) return;
+  if ((e.key === "Backspace" || e.key === "Delete") && picked !== null) {
+    e.preventDefault();
+    deletePicked();
+    return;
+  }
   const command = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
-  if (command && key === "z") {
+  if ((command && key === "z" && e.shiftKey) || (command && key === "y")) {
+    e.preventDefault();
+    redo();
+  } else if (command && key === "z") {
     e.preventDefault();
     undo();
   } else if ((command && key === "c") || e.key === "Enter") {

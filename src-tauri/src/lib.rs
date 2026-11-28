@@ -4,6 +4,7 @@ mod region;
 mod settings;
 mod shortcut;
 mod toast;
+mod tray_icon;
 
 use std::time::Duration;
 
@@ -30,7 +31,7 @@ pub fn run() {
         .manage(region::Pending::default())
         .manage(toast::Current::default())
         .register_uri_scheme_protocol(region::FRAME_SCHEME, |ctx, request| {
-            region::serve_frame(ctx.app_handle(), request.uri().path())
+            region::serve_frame(ctx.app_handle(), ctx.webview_label(), &request)
         })
         .invoke_handler(tauri::generate_handler![
             region::region_frame,
@@ -90,9 +91,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
 
-    let (rgba, size) = tray_icon_pixels();
     TrayIconBuilder::with_id("zrop")
-        .icon(Image::new_owned(rgba, size, size))
+        .icon(Image::new_owned(
+            tray_icon::pixels(),
+            tray_icon::SIZE,
+            tray_icon::SIZE,
+        ))
         .icon_as_template(true)
         .tooltip("zrop")
         .menu(&menu)
@@ -135,50 +139,9 @@ pub(crate) fn report(app: &AppHandle, result: Result<toast::Notice, String>) {
     toast::show(app, notice);
 }
 
-/// A monochrome viewfinder glyph (four crop corners) drawn at 2x for the
-/// 18pt menu bar slot. Used as a template image, so macOS tints it for
-/// light and dark menu bars.
-fn tray_icon_pixels() -> (Vec<u8>, u32) {
-    const SIZE: u32 = 36;
-    const INSET: u32 = 4;
-    const ARM: u32 = 10;
-    const STROKE: u32 = 3;
-    let far = SIZE - INSET - 1;
-
-    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
-    let on_corner = |x: u32, y: u32| {
-        let near_x = x.abs_diff(INSET).min(x.abs_diff(far));
-        let near_y = y.abs_diff(INSET).min(y.abs_diff(far));
-        let in_frame = (INSET..=far).contains(&x) && (INSET..=far).contains(&y);
-        let edge_x = near_x < STROKE && (x == INSET + near_x || x == far - near_x);
-        let edge_y = near_y < STROKE && (y == INSET + near_y || y == far - near_y);
-        in_frame && ((edge_x && near_y < ARM) || (edge_y && near_x < ARM))
-    };
-    // A dot in the middle, like a lens.
-    let center = SIZE as f32 / 2.0 - 0.5;
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let dot = ((x as f32 - center).powi(2) + (y as f32 - center).powi(2)).sqrt() <= 4.0;
-            if on_corner(x, y) || dot {
-                let i = ((y * SIZE + x) * 4) as usize;
-                rgba[i + 3] = 255;
-            }
-        }
-    }
-    (rgba, SIZE)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tray_icon_is_square_and_drawn() {
-        let (rgba, size) = tray_icon_pixels();
-        assert_eq!(rgba.len(), (size * size * 4) as usize);
-        let opaque = rgba.chunks(4).filter(|p| p[3] == 255).count();
-        assert!(opaque > 50 && opaque < (size * size / 2) as usize);
-    }
 
     /// Needs a display and the Screen Recording permission:
     /// `cargo test -- --ignored capture_writes_png`
