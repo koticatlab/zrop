@@ -31,7 +31,7 @@ pub fn run() {
         .manage(region::Pending::default())
         .manage(toast::Current::default())
         .register_uri_scheme_protocol(region::FRAME_SCHEME, |ctx, request| {
-            region::serve_frame(ctx.app_handle(), request.uri().path())
+            region::serve_frame(ctx.app_handle(), ctx.webview_label(), &request)
         })
         .invoke_handler(tauri::generate_handler![
             region::region_frame,
