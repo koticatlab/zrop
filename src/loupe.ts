@@ -12,7 +12,7 @@ const PIXELS = 11;
 /** The magnified view's size in CSS pixels: 12 per screen pixel. */
 const SIZE = 132;
 /** Distance from the cursor, in CSS pixels. */
-const OFFSET = 22;
+const OFFSET = 10;
 
 export class Loupe {
   private readonly box: HTMLDivElement;
