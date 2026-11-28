@@ -29,5 +29,5 @@ Run `npm run build`, and in `src-tauri/` run `cargo fmt --check`, `cargo clippy 
 
 - Open one PR per ticket, from a branch named `feat/ZROP-n-short-name` (or `fix/`, `docs/`). PR titles follow the commit format above, with the key in the title.
 - When one ticket builds on another that hasn't merged yet, stack its PR on the earlier ticket's branch.
-- The user reviews and merges. Never merge a PR yourself, and never push to `main` directly.
+- Once the checks pass, merge the PR yourself; the user has authorised this for this project. Use a merge commit, not squash, so a PR stacked on top can be retargeted to `main` cleanly. With stacked PRs, merge the bottom one first. Never push to `main` directly.
 - Things that can only be checked by hand (tray clicks, the overlay, permission prompts) go in the PR description as a test checklist.
