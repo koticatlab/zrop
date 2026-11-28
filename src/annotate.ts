@@ -194,3 +194,60 @@ export function textBounds(
   const height = lines.length * fontSize(shape.style.width) * LINE_HEIGHT;
   return { x: shape.at.x, y: shape.at.y, width, height };
 }
+
+/** How far from a stroke (CSS px, beyond half its width) still counts as
+ *  grabbing it. */
+const GRAB_TOLERANCE = 5;
+
+/** Whether `p` grabs `shape`: on a line, arrow, box or ellipse outline
+ *  (not inside a box, so you can still draw there), or within a text. */
+export function hitTest(ctx: CanvasRenderingContext2D, shape: Shape, p: Point): boolean {
+  if (shape.tool === "text") {
+    const b = textBounds(ctx, shape);
+    const pad = 4;
+    return p.x >= b.x - pad && p.x <= b.x + b.width + pad && p.y >= b.y - pad && p.y <= b.y + b.height + pad;
+  }
+  const tolerance = shape.style.width / 2 + GRAB_TOLERANCE;
+  const { from, to } = shape;
+  switch (shape.tool) {
+    case "line":
+    case "arrow":
+      return distanceToSegment(p, from, to) <= tolerance;
+    case "rect": {
+      const corners = [
+        { x: from.x, y: from.y },
+        { x: to.x, y: from.y },
+        { x: to.x, y: to.y },
+        { x: from.x, y: to.y },
+      ];
+      return corners.some((a, i) => distanceToSegment(p, a, corners[(i + 1) % 4]) <= tolerance);
+    }
+    case "ellipse": {
+      const rx = Math.abs(to.x - from.x) / 2;
+      const ry = Math.abs(to.y - from.y) / 2;
+      if (rx === 0 || ry === 0) return false;
+      const cx = Math.min(from.x, to.x) + rx;
+      const cy = Math.min(from.y, to.y) + ry;
+      // Distance from the outline, measured along the ray from the centre.
+      const r = Math.hypot((p.x - cx) / rx, (p.y - cy) / ry);
+      if (r === 0) return false;
+      const onOutline = { x: cx + (p.x - cx) / r, y: cy + (p.y - cy) / r };
+      return Math.hypot(p.x - onOutline.x, p.y - onOutline.y) <= tolerance;
+    }
+  }
+}
+
+function distanceToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSq = dx * dx + dy * dy;
+  const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSq));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/** `shape` moved by (dx, dy). */
+export function translate<S extends Shape>(shape: S, dx: number, dy: number): S {
+  const move = (q: Point): Point => ({ x: q.x + dx, y: q.y + dy });
+  if (shape.tool === "text") return { ...shape, at: move(shape.at) };
+  return { ...shape, from: move(shape.from), to: move(shape.to) };
+}

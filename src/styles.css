@@ -307,3 +307,9 @@ body.selecting #hint {
 body.annotating.text-tool {
   cursor: text;
 }
+
+/* Over an annotation: it can be dragged to a new place. Placed last so it
+   wins over the tool cursors. */
+body.selecting.over-shape {
+  cursor: move;
+}
