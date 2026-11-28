@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Shown by macOS when zrop first writes a screenshot to one of these folders. -->
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>zrop 需要把截图保存到你选择的「下载」文件夹。</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>zrop 需要把截图保存到你选择的「桌面」文件夹。</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>zrop 需要把截图保存到你选择的「文稿」文件夹。</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>zrop 需要把截图保存到你选择的外接磁盘。</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>zrop 需要把截图保存到你选择的网络磁盘。</string>
+</dict>
+</plist>

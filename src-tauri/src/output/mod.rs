@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod save_dialog;
 
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -9,11 +10,11 @@ use std::path::PathBuf;
 use image::RgbaImage;
 
 /// Save as a PNG under ~/Pictures/zrop/ and copy to the clipboard.
-/// Returns a short message for the user.
-pub fn save_and_copy(image: &RgbaImage) -> Result<String, String> {
+/// Returns the saved file's path.
+pub fn save_and_copy(image: &RgbaImage) -> Result<PathBuf, String> {
     let path = save(image)?;
     copy(image)?;
-    Ok(format!("已保存 {} 并复制到剪贴板", file_name(&path)))
+    Ok(path)
 }
 
 /// Save as a PNG under ~/Pictures/zrop/. Returns the saved file's path.
@@ -32,9 +33,14 @@ pub fn save(image: &RgbaImage) -> Result<PathBuf, String> {
         n += 1;
     }
 
-    std::fs::write(&path, encode(image, image::ImageFormat::Png)?)
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    write_png(&path, image).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(path)
+}
+
+/// Encode `image` as PNG and write it to `path`.
+pub fn write_png(path: &std::path::Path, image: &RgbaImage) -> std::io::Result<()> {
+    let bytes = encode(image, image::ImageFormat::Png).map_err(std::io::Error::other)?;
+    std::fs::write(path, bytes)
 }
 
 /// Copy to the system clipboard so it can be pasted into other apps.
@@ -54,13 +60,6 @@ pub fn copy(image: &RgbaImage) -> Result<(), String> {
             .and_then(|mut c| c.set_image(data))
             .map_err(|e| format!("clipboard: {e}"))
     }
-}
-
-pub fn file_name(path: &std::path::Path) -> String {
-    path.file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned()
 }
 
 fn encode(image: &RgbaImage, format: image::ImageFormat) -> Result<Vec<u8>, String> {

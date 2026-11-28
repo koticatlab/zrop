@@ -1,0 +1,138 @@
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color-scheme: light dark;
+  --bg: rgb(246 246 246 / 0.96);
+  --fg: #1d1d1f;
+  --muted: #6e6e73;
+  --hover: rgb(0 0 0 / 0.07);
+  --ok: #34c759;
+  --warn: #ff9f0a;
+  --err: #ff3b30;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: rgb(40 40 42 / 0.96);
+    --fg: #f5f5f7;
+    --muted: #a1a1a6;
+    --hover: rgb(255 255 255 / 0.1);
+  }
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+/* The window is larger than the card to leave room for its shadow. */
+body {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 8px 12px 0 0;
+  box-sizing: border-box;
+}
+
+#card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 340px;
+  min-height: 52px;
+  padding: 8px 8px 8px 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.15),
+    0 6px 20px rgb(0 0 0 / 0.25);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+
+#card.shown {
+  opacity: 1;
+  transform: none;
+}
+
+#icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.saved #icon,
+.copied #icon {
+  background: var(--ok);
+}
+.nopermission #icon {
+  background: var(--warn);
+}
+.failed #icon {
+  background: var(--err);
+}
+
+#text {
+  flex: 1;
+  min-width: 0;
+}
+
+#title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#detail {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button {
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover,
+button:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+#action {
+  padding: 5px 8px;
+  font-size: 12px;
+  color: #0a84ff;
+}
+
+#close {
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}

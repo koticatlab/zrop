@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>zrop</title>
+    <link rel="stylesheet" href="/src/toast.css" />
+    <script type="module" src="/src/toast.ts"></script>
+  </head>
+
+  <body>
+    <!-- A short notice after a capture: what happened and where the file went. -->
+    <div id="card" role="status" aria-live="polite">
+      <span id="icon" aria-hidden="true"></span>
+      <div id="text">
+        <div id="title"></div>
+        <div id="detail"></div>
+      </div>
+      <button type="button" id="action" hidden></button>
+      <button type="button" id="close" aria-label="关闭">×</button>
+    </div>
+  </body>
+</html>

@@ -42,6 +42,21 @@ pub fn capture_monitor_at_cursor() -> Result<Frame, String> {
     })
 }
 
+/// Bounds of the monitor under the cursor in logical coordinates
+/// (points on macOS): `(x, y, width, height)`. Used to place small windows.
+pub fn monitor_bounds_at_cursor() -> Option<(i32, i32, u32, u32)> {
+    let (cx, cy) = platform::cursor_position();
+    let monitor = xcap::Monitor::from_point(cx, cy)
+        .or_else(|_| primary_monitor())
+        .ok()?;
+    Some((
+        monitor.x().ok()?,
+        monitor.y().ok()?,
+        monitor.width().ok()?,
+        monitor.height().ok()?,
+    ))
+}
+
 fn primary_monitor() -> xcap::XCapResult<xcap::Monitor> {
     let monitors = xcap::Monitor::all()?;
     let index = monitors

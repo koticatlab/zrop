@@ -39,3 +39,20 @@ pub fn cover_monitor(
     ns_window.setFrame_display(frame, true);
     Ok(())
 }
+
+/// Process id of the app currently in front, if any.
+pub fn frontmost_app() -> Option<i32> {
+    use objc2_app_kit::NSWorkspace;
+    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    let pid = app.processIdentifier();
+    // Never hand focus "back" to ourselves.
+    (pid != std::process::id() as i32).then_some(pid)
+}
+
+/// Bring the app with process id `pid` to the front. Returns false when it
+/// is gone or refuses.
+pub fn activate_app(pid: i32) -> bool {
+    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+    NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        .is_some_and(|app| app.activateWithOptions(NSApplicationActivationOptions::empty()))
+}
