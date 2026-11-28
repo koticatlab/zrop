@@ -186,7 +186,7 @@ async function paintFrame(): Promise<void> {
     width: (r - l) * window.innerWidth,
     height: (b - t) * window.innerHeight,
   }));
-  topBarHeight = frame.topBar * window.innerHeight;
+  topBarHeight = (Number(frame.topBar) || 0) * window.innerHeight;
   sizeMarks();
   await invoke("region_ready");
 }

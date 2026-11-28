@@ -443,7 +443,10 @@ fn frame_access(
     Ok(index)
 }
 
+/// Sent to the page, so field names are camelCase like the page reads them
+/// (`topBar`).
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FrameInfo {
     /// Which monitor this overlay covers; the frame is at `/frame/{index}`.
     index: usize,
@@ -916,6 +919,22 @@ mod tests {
             vec![[0.5, 0.5, 0.75, 0.75], [0.0, 0.0, 0.1, 1.0]]
         );
         assert_eq!(pointer_fraction(&frame, 1250, 100), [0.25, 0.2]);
+    }
+
+    #[test]
+    fn frame_info_uses_the_names_the_page_reads() {
+        let info = FrameInfo {
+            index: 0,
+            width: 10,
+            height: 10,
+            active: true,
+            top_bar: 0.03,
+            windows: vec![[0.0, 0.0, 1.0, 1.0]],
+        };
+        let json = serde_json::to_value(info).unwrap();
+        for key in ["index", "width", "height", "active", "topBar", "windows"] {
+            assert!(json.get(key).is_some(), "missing {key} in {json}");
+        }
     }
 
     #[test]
