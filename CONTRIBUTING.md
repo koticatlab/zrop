@@ -32,6 +32,10 @@ Tasks are tracked in the Mini Projects project `ZROP`. Mini Projects is only the
 
 The tray icon is `src-tauri/icons/tray-template.png`: the approved 36 × 36 px template (18 pt at 2x), a black image with the shape in the alpha channel so macOS tints it for light and dark menu bars. It is embedded as supplied; the full-size artwork is `src-tauri/icons/source/tray-camera-master.png`. When the design changes, replace both with the approved files rather than redrawing; the tests in `tray_icon.rs` check the template is a real alpha mask with the viewfinder and lens ring see-through.
 
+## App icon
+
+The app icon (Dock, Finder, the .dmg) comes from `src-tauri/icons/source/app-icon.png` (1254 × 1254, from ZROP-37). Regenerate every size with `npx tauri icon src-tauri/icons/source/app-icon.png`, then delete the `android/` and `ios/` folders it also writes; this app has no mobile targets.
+
 ## Before a PR
 
 Run `npm run build`, and in `src-tauri/` run `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test`. Fix any warnings before opening the PR.
