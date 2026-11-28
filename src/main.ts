@@ -162,6 +162,13 @@ function windowAt(p: Point): Rect | null {
 function hoverWindow(rect: Rect | null): void {
   if (done || selected || anchor || locked) return;
   draw(rect);
+  // Over the menu bar the frame alone says "whole screen"; the size label
+  // would sit right on the menu bar, so it is left out there.
+  selectionEl.classList.toggle("bare", rect !== null && isWholeScreen(rect));
+}
+
+function isWholeScreen(rect: Rect): boolean {
+  return rect.width >= window.innerWidth && rect.height >= window.innerHeight;
 }
 
 async function paintFrame(): Promise<void> {
@@ -203,6 +210,7 @@ function inside(rect: Rect, p: Point): boolean {
 }
 
 function draw(rect: Rect | null): void {
+  selectionEl.classList.remove("bare"); // only hovering the menu bar hides the label
   document.body.classList.toggle("selecting", rect !== null);
   selectionEl.hidden = rect === null;
   renderMarks();
