@@ -1,6 +1,8 @@
+mod about;
 mod capture;
 mod i18n;
 mod output;
+mod panel;
 mod prefs;
 mod region;
 mod settings;
@@ -17,6 +19,7 @@ use tauri::{AppHandle, RunEvent};
 
 const MENU_FULLSCREEN: &str = "capture-fullscreen";
 const MENU_REGION: &str = "capture-region";
+const MENU_ABOUT: &str = "about";
 const MENU_PREFS: &str = "preferences";
 const MENU_QUIT: &str = "quit";
 
@@ -45,6 +48,7 @@ pub fn run() {
             region::region_set_layer,
             region::region_finish,
             region::region_cancel,
+            about::app_about,
             prefs::prefs_get,
             i18n::app_language,
             i18n::prefs_set_language,
@@ -112,9 +116,18 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         Some("CmdOrCtrl+,"),
     )?;
     let quit = MenuItem::with_id(app, MENU_QUIT, t(i18n::Text::MenuQuit), true, None::<&str>)?;
+    let about = MenuItem::with_id(
+        app,
+        MENU_ABOUT,
+        t(i18n::Text::MenuAbout),
+        true,
+        None::<&str>,
+    )?;
     Menu::with_items(
         app,
         &[
+            &about,
+            &PredefinedMenuItem::separator(app)?,
             &fullscreen,
             &region,
             &PredefinedMenuItem::separator(app)?,
@@ -139,6 +152,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_FULLSCREEN => start_capture(app.clone(), region::Mode::Screen, MENU_CLOSE_DELAY),
             MENU_REGION => start_capture(app.clone(), region::Mode::Region, MENU_CLOSE_DELAY),
+            MENU_ABOUT => about::open(app),
             MENU_PREFS => prefs::open(app),
             MENU_QUIT => app.exit(0),
             _ => {}

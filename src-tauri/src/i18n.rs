@@ -74,6 +74,8 @@ fn resolve(setting: Option<&str>) -> Lang {
 pub enum Text {
     MenuFullScreen,
     MenuRegion,
+    MenuAbout,
+    AboutTitle,
     MenuPrefs,
     MenuQuit,
     PrefsTitle,
@@ -86,6 +88,8 @@ pub enum Text {
     CannotOpenOverlay,
     /// "{}" is the error.
     CannotOpenPrefs,
+    /// "{}" is the error.
+    CannotOpenAbout,
     /// "{}" the shortcut, then the error.
     ShortcutUnavailable,
     /// "{}" the path, then the error.
@@ -119,6 +123,12 @@ pub fn text(lang: Lang, key: Text) -> &'static str {
         (MenuRegion, En) => "Capture Area",
         (MenuRegion, Fi) => "Kaappaa alue",
         (MenuRegion, Es) => "Capturar área",
+
+        (MenuAbout, ZhHans) | (AboutTitle, ZhHans) => "关于 zrop",
+        (MenuAbout, ZhHant) | (AboutTitle, ZhHant) => "關於 zrop",
+        (MenuAbout, En) | (AboutTitle, En) => "About zrop",
+        (MenuAbout, Fi) | (AboutTitle, Fi) => "Tietoja: zrop",
+        (MenuAbout, Es) | (AboutTitle, Es) => "Acerca de zrop",
 
         (MenuPrefs, ZhHans) => "首选项…",
         (MenuPrefs, ZhHant) => "偏好設定…",
@@ -161,6 +171,12 @@ pub fn text(lang: Lang, key: Text) -> &'static str {
         (CannotOpenPrefs, En) => "Can't open Preferences: {}",
         (CannotOpenPrefs, Fi) => "Asetuksia ei voi avata: {}",
         (CannotOpenPrefs, Es) => "No se pueden abrir las Preferencias: {}",
+
+        (CannotOpenAbout, ZhHans) => "无法打开「关于」窗口：{}",
+        (CannotOpenAbout, ZhHant) => "無法開啟「關於」視窗：{}",
+        (CannotOpenAbout, En) => "Can't open the About window: {}",
+        (CannotOpenAbout, Fi) => "Tietoja-ikkunaa ei voi avata: {}",
+        (CannotOpenAbout, Es) => "No se puede abrir la ventana Acerca de: {}",
 
         (ShortcutUnavailable, ZhHans) => "快捷键 {} 注册失败（可能已被其他应用占用）：{}",
         (ShortcutUnavailable, ZhHant) => "快速鍵 {} 註冊失敗（可能已被其他應用程式佔用）：{}",
@@ -264,6 +280,7 @@ pub fn prefs_set_language(app: AppHandle, language: Option<String>) -> Result<La
     crate::settings::store(&app, &prefs)?;
     crate::refresh_tray_menu(&app);
     crate::prefs::retitle(&app);
+    crate::about::retitle(&app);
     let now = app_language(app.clone());
     let _ = app.emit(LANGUAGE_CHANGED, now.code);
     Ok(now)
