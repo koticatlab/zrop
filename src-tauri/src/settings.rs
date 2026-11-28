@@ -13,6 +13,9 @@ const FILE_NAME: &str = "settings.json";
 pub struct Settings {
     /// The folder the user last saved a screenshot to.
     pub last_save_dir: Option<PathBuf>,
+    /// The folder chosen in Preferences for the save panel to open in.
+    /// `None` uses the last folder (Downloads the first time).
+    pub save_dir: Option<PathBuf>,
     /// Interface language ("zh-Hans", "zh-Hant", "en", "fi", "es"); `None`
     /// follows the system.
     pub language: Option<String>,
@@ -75,6 +78,7 @@ mod tests {
 
         let settings = Settings {
             last_save_dir: Some(PathBuf::from("/tmp/shots")),
+            save_dir: Some(PathBuf::from("/tmp/fixed")),
             language: Some("fi".into()),
             shortcuts: Some(ShortcutSettings {
                 region: "super+Digit1".into(),

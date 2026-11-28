@@ -97,6 +97,11 @@ pub enum Text {
     NoPermission,
     /// Tray tooltip: "{}" is the error.
     Failed,
+    /// The folder picker's message (Preferences › default save location).
+    ChooseSaveFolder,
+    /// The folder picker's confirm button.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    ChooseButton,
 }
 
 pub fn text(lang: Lang, key: Text) -> &'static str {
@@ -198,6 +203,18 @@ pub fn text(lang: Lang, key: Text) -> &'static str {
         (Failed, En) => "Screenshot failed: {}",
         (Failed, Fi) => "Kuvakaappaus epäonnistui: {}",
         (Failed, Es) => "Error en la captura: {}",
+
+        (ChooseSaveFolder, ZhHans) => "选择截图的默认保存位置",
+        (ChooseSaveFolder, ZhHant) => "選擇截圖的預設儲存位置",
+        (ChooseSaveFolder, En) => "Choose where screenshots are saved by default",
+        (ChooseSaveFolder, Fi) => "Valitse kuvakaappausten oletustallennuspaikka",
+        (ChooseSaveFolder, Es) => "Elige dónde se guardan las capturas por defecto",
+
+        (ChooseButton, ZhHans) => "选择",
+        (ChooseButton, ZhHant) => "選擇",
+        (ChooseButton, En) => "Choose",
+        (ChooseButton, Fi) => "Valitse",
+        (ChooseButton, Es) => "Elegir",
     }
 }
 

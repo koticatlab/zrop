@@ -50,6 +50,8 @@ pub fn run() {
             i18n::prefs_set_language,
             prefs::prefs_set_shortcut,
             prefs::prefs_pause_shortcuts,
+            prefs::prefs_choose_save_dir,
+            prefs::prefs_reset_save_dir,
             toast::toast_content,
             toast::toast_ready,
             toast::toast_close,

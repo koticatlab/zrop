@@ -80,3 +80,40 @@ fn center(window: &NSWindow, (x, y, width, height): Bounds) {
     let primary_height = CGDisplayBounds(CGMainDisplayID()).size.height;
     window.setFrameOrigin(CGPoint::new(left, primary_height - (top + size.height)));
 }
+
+/// Let the user pick a folder, starting in `start`. Call off the main
+/// thread; the panel runs on it.
+pub fn choose_folder(app: &AppHandle, start: Option<PathBuf>) -> Option<PathBuf> {
+    let lang = crate::i18n::current(app);
+    let message = crate::i18n::text(lang, crate::i18n::Text::ChooseSaveFolder);
+    let prompt = crate::i18n::text(lang, crate::i18n::Text::ChooseButton);
+    let (tx, rx) = mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(run_folder_panel(start.as_deref(), message, prompt));
+    })
+    .ok()?;
+    rx.recv().ok().flatten()
+}
+
+fn run_folder_panel(start: Option<&Path>, message: &str, prompt: &str) -> Option<PathBuf> {
+    use objc2_app_kit::NSOpenPanel;
+    let mtm = MainThreadMarker::new()?;
+    let panel = NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseDirectories(true);
+    panel.setCanChooseFiles(false);
+    panel.setAllowsMultipleSelection(false);
+    panel.setCanCreateDirectories(true);
+    panel.setMessage(Some(&NSString::from_str(message)));
+    panel.setPrompt(Some(&NSString::from_str(prompt)));
+    if let Some(dir) = start {
+        let url =
+            NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&dir.to_string_lossy()), true);
+        panel.setDirectoryURL(Some(&url));
+    }
+    NSApplication::sharedApplication(mtm).activate();
+    if panel.runModal() != NSModalResponseOK {
+        return None;
+    }
+    let path = panel.URL()?.path()?;
+    Some(PathBuf::from(path.to_string()))
+}

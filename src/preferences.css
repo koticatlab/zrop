@@ -145,3 +145,20 @@ select {
 section:last-child .row {
   margin-bottom: 6px;
 }
+
+.path {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  direction: rtl; /* keep the end of a long path, which names the folder */
+  text-align: left;
+}
+
+.choose {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}

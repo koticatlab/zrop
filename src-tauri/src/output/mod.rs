@@ -9,6 +9,14 @@ use std::path::Path;
 
 use image::RgbaImage;
 
+/// Show `~` for the home folder, like Finder and the shell do.
+pub fn display_path(path: &std::path::Path) -> String {
+    match dirs::home_dir().and_then(|home| path.strip_prefix(home).ok().map(|p| p.to_owned())) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
 /// Encode `image` as PNG and write it to `path`.
 ///
 /// The file is replaced atomically: the PNG goes to a temporary file in the
