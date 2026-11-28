@@ -27,6 +27,14 @@ npm run tauri dev      # run the app with hot reload
 npm run tauri build    # build a release bundle for this platform
 ```
 
+## Release (macOS)
+
+```sh
+scripts/release-macos.sh
+```
+
+Runs the checks, builds `zrop.app` and a `.dmg`, signs them with the Developer ID Application certificate in the keychain (hardened runtime), then notarizes and staples the `.dmg`. Notarization needs credentials saved once in the keychain; see the top of the script. Nothing secret is stored in the repository.
+
 ## Layout
 
 ```
