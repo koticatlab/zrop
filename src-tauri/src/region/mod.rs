@@ -1,6 +1,7 @@
 //! Region capture: freeze the monitor under the cursor, let the user drag
 //! a rectangle over the frozen image in a borderless overlay window, then
-//! crop at physical resolution.
+//! crop at physical resolution. The selection stays on screen until the
+//! user picks an action: save to a file or copy to the clipboard.
 //!
 //! The frozen frame is served to the overlay as raw RGBA through the
 //! `zrop://` URI scheme, so a 5K screen is never PNG-encoded just to be
@@ -16,31 +17,44 @@ use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::capture::{self, Frame};
+use crate::output::save_dialog::{self, SaveError};
+use crate::toast::Notice;
 
 pub const OVERLAY_LABEL: &str = "overlay";
 pub const FRAME_SCHEME: &str = "zrop";
 
-/// The frame being selected from, while the overlay is open.
+/// The region capture in progress, while the overlay is open.
 #[derive(Default)]
-pub struct Pending(Mutex<Option<Frame>>);
+pub struct Pending {
+    /// The frozen frame being selected from.
+    frame: Mutex<Option<Frame>>,
+    /// The app that was in front before the overlay took focus; it gets
+    /// focus back when the overlay closes.
+    #[cfg(target_os = "macos")]
+    previous_app: Mutex<Option<i32>>,
+}
 
 /// Start a region capture. Called off the main thread, after the tray menu
 /// has had time to close.
 pub fn start(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<Pending>();
-    if state.0.lock().unwrap().is_some() || app.get_webview_window(OVERLAY_LABEL).is_some() {
+    if state.frame.lock().unwrap().is_some() || app.get_webview_window(OVERLAY_LABEL).is_some() {
         return Ok(()); // already selecting
     }
 
     let frame = capture::capture_monitor_at_cursor()?;
     let (x, y, width, height) = (frame.x, frame.y, frame.width, frame.height);
-    *state.0.lock().unwrap() = Some(frame);
+    *state.frame.lock().unwrap() = Some(frame);
+    #[cfg(target_os = "macos")]
+    {
+        *state.previous_app.lock().unwrap() = macos::frontmost_app();
+    }
 
     let handle = app.clone();
     app.run_on_main_thread(move || {
         if let Err(err) = open_overlay(&handle, x, y, width, height) {
-            handle.state::<Pending>().0.lock().unwrap().take();
-            crate::report(&handle, Err(format!("cannot open overlay: {err}")));
+            handle.state::<Pending>().frame.lock().unwrap().take();
+            crate::report(&handle, Err(format!("无法打开选区窗口：{err}")));
         }
     })
     .map_err(|e| e.to_string())
@@ -69,7 +83,7 @@ fn open_overlay(app: &AppHandle, x: i32, y: i32, width: u32, height: u32) -> tau
     let handle = app.clone();
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::Destroyed = event {
-            handle.state::<Pending>().0.lock().unwrap().take();
+            handle.state::<Pending>().frame.lock().unwrap().take();
         }
     });
     Ok(())
@@ -78,7 +92,7 @@ fn open_overlay(app: &AppHandle, x: i32, y: i32, width: u32, height: u32) -> tau
 /// Serve the pending frame's raw RGBA pixels at `zrop://localhost/frame`.
 pub fn serve_frame<R: Runtime>(app: &AppHandle<R>) -> Response<Vec<u8>> {
     let state = app.state::<Pending>();
-    let guard = state.0.lock().unwrap();
+    let guard = state.frame.lock().unwrap();
     let builder = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
     match guard.as_ref() {
         Some(frame) => builder
@@ -98,7 +112,7 @@ pub struct FrameSize {
 /// Physical size of the frame the overlay should paint.
 #[tauri::command]
 pub fn region_frame(state: State<'_, Pending>) -> Result<FrameSize, String> {
-    let guard = state.0.lock().unwrap();
+    let guard = state.frame.lock().unwrap();
     let frame = guard.as_ref().ok_or("no region capture in progress")?;
     Ok(FrameSize {
         width: frame.image.width(),
@@ -126,35 +140,100 @@ pub struct Selection {
     pub view_height: f64,
 }
 
+/// What to do with the selected area.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    /// Ask where to save, then write a PNG there.
+    Save,
+    /// Put the image on the clipboard only.
+    Copy,
+}
+
 #[tauri::command]
-pub fn region_finish(app: AppHandle, selection: Selection) -> Result<(), String> {
-    let frame = dismiss(&app).ok_or("no region capture in progress")?;
-    let (x, y, w, h) = to_pixels(&selection, frame.image.width(), frame.image.height())
-        .ok_or("empty selection")?;
-    std::thread::spawn(move || {
-        let cropped = image::imageops::crop_imm(&frame.image, x, y, w, h).to_image();
-        crate::report(&app, crate::output::deliver(&cropped));
-    });
+pub fn region_finish(app: AppHandle, selection: Selection, action: Action) -> Result<(), String> {
+    // Validate before closing the overlay, so a bad selection leaves the
+    // user where they were instead of silently dropping the capture.
+    let rect = {
+        let state = app.state::<Pending>();
+        let guard = state.frame.lock().unwrap();
+        let frame = guard.as_ref().ok_or("no region capture in progress")?;
+        to_pixels(&selection, frame.image.width(), frame.image.height()).ok_or("empty selection")?
+    };
+    let (frame, previous_app) = close_overlay(&app).ok_or("no region capture in progress")?;
+    let screen = (frame.x, frame.y, frame.width, frame.height);
+    let (x, y, w, h) = rect;
+    let cropped = image::imageops::crop_imm(&frame.image, x, y, w, h).to_image();
+
+    match action {
+        Action::Copy => {
+            restore_focus(&app, previous_app);
+            std::thread::spawn(move || {
+                let result = crate::output::copy(&cropped).map(|()| Notice::Copied);
+                crate::report(&app, result);
+            });
+        }
+        // zrop stays in front while the save panel is up, so the panel gets
+        // the keyboard; focus goes back once the user has chosen.
+        Action::Save => {
+            std::thread::spawn(move || {
+                let result = save_dialog::save_as(&app, &cropped, screen);
+                restore_focus(&app, previous_app);
+                match result {
+                    Ok(Some(path)) => crate::report(&app, Ok(Notice::saved(path, false))),
+                    Ok(None) => {} // cancelled in the panel
+                    Err(SaveError::PermissionDenied(path)) => {
+                        crate::report(&app, Ok(Notice::no_permission(&path)))
+                    }
+                    Err(SaveError::Failed(message)) => crate::report(&app, Err(message)),
+                }
+            });
+        }
+    }
     Ok(())
 }
 
 #[tauri::command]
 pub fn region_cancel(app: AppHandle) {
-    dismiss(&app);
+    if let Some((_, previous_app)) = close_overlay(&app) {
+        restore_focus(&app, previous_app);
+    }
 }
 
-/// Close the overlay, hand focus back to the app the user was in, and
-/// return the frame that was being selected from.
-fn dismiss(app: &AppHandle) -> Option<Frame> {
-    let frame = app.state::<Pending>().0.lock().unwrap().take();
+/// The app that had focus before the overlay (macOS process id).
+type PreviousApp = Option<i32>;
+
+/// Close the overlay and hand back the frame that was being selected from,
+/// plus the app to return focus to.
+fn close_overlay(app: &AppHandle) -> Option<(Frame, PreviousApp)> {
+    let state = app.state::<Pending>();
+    let frame = state.frame.lock().unwrap().take();
+    #[cfg(target_os = "macos")]
+    let previous_app = state.previous_app.lock().unwrap().take();
+    #[cfg(not(target_os = "macos"))]
+    let previous_app = None;
     if let Some(window) = app.get_webview_window(OVERLAY_LABEL) {
         let _ = window.destroy();
     }
-    // A menu bar app has nothing to show once the overlay is gone; hiding
-    // it lets macOS reactivate the previously active app.
+    frame.map(|frame| (frame, previous_app))
+}
+
+/// Give focus back to the app the user was in before the overlay.
+fn restore_focus(app: &AppHandle, previous_app: PreviousApp) {
     #[cfg(target_os = "macos")]
-    let _ = app.hide();
-    frame
+    {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if !previous_app.is_some_and(macos::activate_app) {
+                // Nothing to go back to; hiding zrop lets macOS pick the
+                // next app. (This hides zrop's other windows too, so it is
+                // only the fallback.)
+                let _ = handle.hide();
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, previous_app);
 }
 
 /// Map a CSS-pixel selection onto the frame's physical pixels, rounding

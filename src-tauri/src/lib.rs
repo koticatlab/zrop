@@ -1,6 +1,8 @@
 mod capture;
 mod output;
 mod region;
+mod settings;
+mod toast;
 
 use std::time::Duration;
 
@@ -19,8 +21,13 @@ const MENU_CLOSE_DELAY: Duration = Duration::from_millis(250);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // macOS uses the native save panel directly (output/save_dialog/macos.rs).
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+    let app = builder
         .manage(region::Pending::default())
+        .manage(toast::Current::default())
         .register_uri_scheme_protocol(region::FRAME_SCHEME, |ctx, _request| {
             region::serve_frame(ctx.app_handle())
         })
@@ -29,6 +36,11 @@ pub fn run() {
             region::region_ready,
             region::region_finish,
             region::region_cancel,
+            toast::toast_content,
+            toast::toast_ready,
+            toast::toast_close,
+            toast::toast_reveal,
+            toast::toast_open_privacy,
         ])
         .setup(|app| {
             // A menu bar app: no Dock icon, no app menu.
@@ -86,7 +98,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn capture_fullscreen(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(MENU_CLOSE_DELAY);
-        let result = capture::capture_monitor_at_cursor().and_then(|f| output::deliver(&f.image));
+        let result = capture::capture_monitor_at_cursor()
+            .and_then(|f| output::save_and_copy(&f.image))
+            .map(|path| toast::Notice::saved(path, true));
         report(&app, result);
     });
 }
@@ -100,23 +114,21 @@ fn capture_region(app: AppHandle) {
     });
 }
 
-pub(crate) fn report(app: &AppHandle, result: Result<std::path::PathBuf, String>) {
-    let tooltip = match result {
-        Ok(path) => {
-            println!("zrop: saved {}", path.display());
-            format!(
-                "zrop — 已保存 {}",
-                path.file_name().unwrap_or_default().to_string_lossy()
-            )
-        }
-        Err(err) => {
-            eprintln!("zrop: {err}");
-            format!("zrop — 截屏失败：{err}")
-        }
+/// Tell the user how a capture went: a toast on screen, plus the tray
+/// tooltip and the log.
+pub(crate) fn report(app: &AppHandle, result: Result<toast::Notice, String>) {
+    let notice = result.unwrap_or_else(|message| toast::Notice::Failed { message });
+    let summary = match &notice {
+        toast::Notice::Saved { path, .. } => format!("已保存 {path}"),
+        toast::Notice::Copied => "已复制到剪贴板".to_string(),
+        toast::Notice::NoPermission { dir } => format!("没有写入 {dir} 的权限"),
+        toast::Notice::Failed { message } => format!("截屏失败：{message}"),
     };
+    println!("zrop: {summary}");
     if let Some(tray) = app.tray_by_id("zrop") {
-        let _ = tray.set_tooltip(Some(tooltip));
+        let _ = tray.set_tooltip(Some(format!("zrop — {summary}")));
     }
+    toast::show(app, notice);
 }
 
 /// A monochrome viewfinder glyph (four crop corners) drawn at 2x for the

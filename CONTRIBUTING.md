@@ -14,6 +14,9 @@ A cross-platform screenshot tool for Windows, macOS and Linux, built with Rust a
 - Anything that touches the OS goes in Rust: screen capture, hotkeys, tray, clipboard, file output, permissions. The front end only draws the UI and calls Rust through Tauri commands.
 - Each platform captures the screen differently: Windows Graphics Capture / DXGI, macOS ScreenCaptureKit, Linux X11 or the xdg-desktop-portal on Wayland. Keep OS-specific code in a per-OS submodule (`capture/macos.rs`, `region/macos.rs`) behind a platform-neutral interface, and keep `#[cfg(target_os = ...)]` at those module boundaries.
 - Region capture freezes the monitor first and serves the raw RGBA frame to the overlay page over the `zrop://` URI scheme. Selections come back in CSS pixels together with the overlay's CSS size, and Rust maps them to physical pixels (`region::to_pixels`).
+- After a region is selected it stays on screen with a toolbar. 保存 opens the system save panel, starting in the folder used last time (`settings.rs`, Downloads the first time). 复制 only copies. While the panel is open zrop stays in front; afterwards focus goes back to the previous app.
+- After every capture a toast (`toast/`, `toast.html`) says what happened. It is a borderless window that never takes focus. Write failures caused by macOS privacy settings get a button that opens System Settings › Files and Folders; the folder descriptions macOS shows live in `src-tauri/Info.plist`.
+- On macOS the clipboard gets both PNG and TIFF (`output/macos.rs`), because browsers and many chat apps only read PNG.
 - Tray menu clicks wait `MENU_CLOSE_DELAY` before capturing, so the closing menu stays out of the shot.
 - Wayland does not allow silent full-screen capture. The portal may show a system prompt. Design flows that work with that prompt; don't try to get around it.
 
