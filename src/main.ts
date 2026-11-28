@@ -104,6 +104,10 @@ function draw(rect: Rect | null): void {
     height: `${rect.height}px`,
   });
   selectionEl.classList.toggle("near-top", rect.y < 28);
+  selectionEl.classList.toggle(
+    "whole",
+    rect.width >= window.innerWidth && rect.height >= window.innerHeight,
+  );
 
   // Show the size the saved image will have, in physical pixels.
   const scale = frame ? frame.width / window.innerWidth : window.devicePixelRatio;
