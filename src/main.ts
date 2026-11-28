@@ -50,6 +50,9 @@ interface FrameInfo {
   mode: "region" | "screen";
   /** Whether this is the screen the cursor was on. */
   active: boolean;
+  /** App windows on this screen, frontmost first, as fractions of it:
+   *  [left, top, right, bottom]. */
+  windows: [number, number, number, number][];
 }
 
 interface Rect {
@@ -139,6 +142,24 @@ let editing: {
 } | null = null;
 /** Whether Rust has pinned the selection to this overlay. */
 let locked = false;
+/** Whether the current press has moved far enough to be a drag. */
+let dragging = false;
+/** The window under the pointer when it was pressed (a click picks it). */
+let pressedWindow: Rect | null = null;
+/** App windows on this screen in CSS pixels, frontmost first. */
+let windowRects: Rect[] = [];
+
+/** The frontmost window under `p`, if any. */
+function windowAt(p: Point): Rect | null {
+  return windowRects.find((r) => inside(r, p)) ?? null;
+}
+
+/** Region mode, before anything is selected: outline the window the
+ *  pointer is over (a click would pick it), or nothing. */
+function hoverWindow(rect: Rect | null): void {
+  if (done || screenMode() || selected || anchor || locked) return;
+  draw(rect);
+}
 
 async function paintFrame(): Promise<void> {
   frame = await invoke<FrameInfo>("region_frame");
@@ -149,6 +170,12 @@ async function paintFrame(): Promise<void> {
   shot.width = frame.width;
   shot.height = frame.height;
   shot.getContext("2d")!.putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
+  windowRects = frame.windows.map(([l, t, r, b]) => ({
+    x: l * window.innerWidth,
+    y: t * window.innerHeight,
+    width: (r - l) * window.innerWidth,
+    height: (b - t) * window.innerHeight,
+  }));
   sizeMarks();
 
   if (frame.mode === "screen") {
@@ -705,10 +732,14 @@ window.addEventListener("pointerdown", (e) => {
     if (!selected) void selectWholeScreen();
     return;
   }
-  // Dragging again replaces the current selection.
+  // A press starts either a click (pick the window under the pointer) or a
+  // drag (select an area); which one is known once the pointer moves.
+  // Either way it replaces the current selection.
   selected = null;
   toolbar.hidden = true;
   anchor = p;
+  dragging = false;
+  pressedWindow = windowAt(p);
   document.documentElement.setPointerCapture?.(e.pointerId);
   void claim().then((ok) => {
     if (!ok) clearSelection(); // another screen is being annotated
@@ -727,6 +758,14 @@ void thisWindow.listen<string>("region-clear", (event) => {
 // Screen mode: Rust watches the cursor and tells the overlay it moved onto.
 void thisWindow.listen("region-select-screen", () => {
   if (!done && screenMode() && !selected) void selectWholeScreen();
+});
+
+// Region mode: Rust reports where the cursor is on this screen (fractions),
+// or null when it has left, so the window under it can be outlined even
+// before this overlay has received any mouse event.
+void thisWindow.listen<[number, number] | null>("region-pointer", (event) => {
+  const at = event.payload;
+  hoverWindow(at ? windowAt({ x: at[0] * window.innerWidth, y: at[1] * window.innerHeight }) : null);
 });
 
 window.addEventListener("pointermove", (e) => {
@@ -764,8 +803,15 @@ window.addEventListener("pointermove", (e) => {
     if (!selected) void selectWholeScreen();
     return;
   }
-  if (!anchor) return;
-  draw(rectBetween(anchor, pointOf(e)));
+  if (!anchor) {
+    hoverWindow(windowAt(pointOf(e)));
+    return;
+  }
+  // Below the threshold a press is still a click on a window.
+  const p = pointOf(e);
+  if (!dragging && Math.hypot(p.x - anchor.x, p.y - anchor.y) < DRAG_THRESHOLD) return;
+  dragging = true;
+  draw(rectBetween(anchor, p));
 });
 
 window.addEventListener("pointerup", (e) => {
@@ -791,6 +837,19 @@ window.addEventListener("pointerup", (e) => {
   if (!anchor) return;
   const rect = rectBetween(anchor, pointOf(e));
   anchor = null;
+  if (!dragging) {
+    // A click: pick the window under the pointer, if there is one.
+    const picked = pressedWindow;
+    pressedWindow = null;
+    if (!picked) {
+      clearSelection();
+      return;
+    }
+    selected = picked;
+    draw(picked);
+    showToolbar(picked);
+    return;
+  }
   if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) {
     clearSelection();
     return;

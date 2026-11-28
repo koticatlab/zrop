@@ -33,6 +33,9 @@ const OVERLAY_PREFIX: &str = "overlay-";
 const CLEAR_EVENT: &str = "region-clear";
 /// Screen mode: sent to the overlay the cursor has moved onto.
 const SELECT_SCREEN_EVENT: &str = "region-select-screen";
+/// Region mode: where the cursor is on the overlay it is over (fractions of
+/// the screen), or null to the one it just left.
+const POINTER_EVENT: &str = "region-pointer";
 /// How often screen mode checks which screen the cursor is on.
 const FOLLOW_INTERVAL: Duration = Duration::from_millis(40);
 
@@ -89,6 +92,9 @@ struct Session {
     mode: Mode,
     /// One frozen frame per monitor, indexed like the overlay labels.
     frames: Vec<Frame>,
+    /// App windows on screen when the frames were taken, frontmost first:
+    /// region mode offers them to pick with a click.
+    windows: Vec<capture::WindowRect>,
     /// The monitor the cursor was on; its overlay takes keyboard focus.
     cursor_index: usize,
     /// The app that was in front before the overlays took focus; it gets
@@ -134,6 +140,8 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     }
 
     let (frames, cursor_index) = capture::capture_all_monitors()?;
+    // At the same moment as the frames, so window outlines match the image.
+    let windows = capture::app_windows();
     let bounds: Vec<_> = frames
         .iter()
         .map(|f| (f.x, f.y, f.width, f.height))
@@ -147,6 +155,7 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
         id,
         mode,
         frames,
+        windows,
         cursor_index,
         previous_app,
         locked_by: None,
@@ -173,10 +182,10 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     })
     .map_err(|e| e.to_string())?;
 
-    if mode == Mode::Screen {
-        let handle = app.clone();
-        std::thread::spawn(move || follow_cursor(&handle, id, cursor_index));
-    }
+    // Screen mode: move the selection with the cursor. Region mode: tell
+    // the overlay under the cursor where it is, to outline the window there.
+    let handle = app.clone();
+    std::thread::spawn(move || follow_cursor(&handle, id, cursor_index, mode));
     Ok(())
 }
 
@@ -184,7 +193,10 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
 /// without waiting for a click, and give that screen's overlay the
 /// keyboard. Polls the cursor rather than relying on mouse-move events,
 /// which macOS does not reliably send to windows that are not key.
-fn follow_cursor(app: &AppHandle, id: u64, mut current: usize) {
+fn follow_cursor(app: &AppHandle, id: u64, mut current: usize, mode: Mode) {
+    // Region mode: the last pointer position sent, so an unmoved cursor
+    // sends nothing.
+    let mut last: Option<(usize, [f64; 2])> = None;
     loop {
         std::thread::sleep(FOLLOW_INTERVAL);
         let (cx, cy) = capture::cursor_position();
@@ -194,25 +206,60 @@ fn follow_cursor(app: &AppHandle, id: u64, mut current: usize) {
             match guard.as_ref() {
                 // Annotating pins the selection to its screen.
                 Some(session) if session.id == id && session.locked_by.is_some() => None,
-                Some(session) if session.id == id => {
-                    session.frames.iter().position(|f| f.contains(cx, cy))
-                }
+                Some(session) if session.id == id => session
+                    .frames
+                    .iter()
+                    .enumerate()
+                    .find(|(_, f)| f.contains(cx, cy))
+                    .map(|(i, f)| (i, pointer_fraction(f, cx, cy))),
                 _ => return, // this capture has ended
             }
         };
-        let Some(target) = target.filter(|&t| t != current) else {
+        let Some((target, at)) = target else {
             continue;
         };
-        current = target;
-        let label = overlay_label(id, target);
-        let _ = app.emit_to(label.as_str(), SELECT_SCREEN_EVENT, ());
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if let Some(window) = handle.get_webview_window(&label) {
-                let _ = window.set_focus();
+        match mode {
+            // Show which window a click would pick, on whichever screen the
+            // cursor is: mouse moves are not reliably delivered to overlays
+            // that are not key.
+            Mode::Region => {
+                if last == Some((target, at)) {
+                    continue;
+                }
+                if let Some((old, _)) = last.filter(|(old, _)| *old != target) {
+                    let _ = app.emit_to(
+                        overlay_label(id, old).as_str(),
+                        POINTER_EVENT,
+                        None::<[f64; 2]>,
+                    );
+                }
+                let _ = app.emit_to(overlay_label(id, target).as_str(), POINTER_EVENT, Some(at));
+                last = Some((target, at));
             }
-        });
+            Mode::Screen => {
+                if target == current {
+                    continue;
+                }
+                current = target;
+                let label = overlay_label(id, target);
+                let _ = app.emit_to(label.as_str(), SELECT_SCREEN_EVENT, ());
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(window) = handle.get_webview_window(&label) {
+                        let _ = window.set_focus();
+                    }
+                });
+            }
+        }
     }
+}
+
+/// Where the cursor is on `frame`'s monitor, as fractions of it.
+fn pointer_fraction(frame: &Frame, cx: i32, cy: i32) -> [f64; 2] {
+    [
+        f64::from(cx - frame.x) / f64::from(frame.width.max(1)),
+        f64::from(cy - frame.y) / f64::from(frame.height.max(1)),
+    ]
 }
 
 fn open_overlay(
@@ -292,6 +339,27 @@ fn overlays(app: &AppHandle, session: u64) -> impl Iterator<Item = WebviewWindow
         .into_iter()
         .filter(move |(label, _)| overlay_index(label).is_some_and(|(s, _)| s == session))
         .map(|(_, window)| window)
+}
+
+/// The windows that show on `frame`'s monitor, frontmost first, as
+/// fractions of it (`[left, top, right, bottom]`) and clipped to it.
+/// Fractions keep the page free of monitor units and scale factors.
+fn windows_on(frame: &Frame, windows: &[capture::WindowRect]) -> Vec<[f64; 4]> {
+    let (fx, fy) = (f64::from(frame.x), f64::from(frame.y));
+    let (fw, fh) = (f64::from(frame.width), f64::from(frame.height));
+    if fw <= 0.0 || fh <= 0.0 {
+        return Vec::new();
+    }
+    windows
+        .iter()
+        .filter_map(|w| {
+            let left = ((w.x - fx) / fw).max(0.0);
+            let top = ((w.y - fy) / fh).max(0.0);
+            let right = ((w.x + w.width - fx) / fw).min(1.0);
+            let bottom = ((w.y + w.height - fy) / fh).min(1.0);
+            (right > left && bottom > top).then_some([left, top, right, bottom])
+        })
+        .collect()
 }
 
 /// Origins the app's own pages are served from. In development the pages
@@ -387,6 +455,9 @@ pub struct FrameInfo {
     mode: Mode,
     /// Whether this overlay covers the screen the cursor was on.
     active: bool,
+    /// The app windows on this screen, frontmost first, as fractions of the
+    /// screen: `[left, top, right, bottom]`, clipped to it.
+    windows: Vec<[f64; 4]>,
 }
 
 /// Which frame the calling overlay should paint, and its physical size.
@@ -407,6 +478,7 @@ pub fn region_frame(window: WebviewWindow, state: State<'_, Pending>) -> Result<
         height: frame.image.height(),
         mode: session.mode,
         active: index == session.cursor_index,
+        windows: windows_on(frame, &session.windows),
     })
 }
 
@@ -805,6 +877,46 @@ mod tests {
         let (p, s) = window_geometry(-1280, -200, 1280, 800, false);
         assert!(matches!(p, Position::Logical(p) if (p.x, p.y) == (-1280.0, -200.0)));
         assert!(matches!(s, Size::Logical(s) if (s.width, s.height) == (1280.0, 800.0)));
+    }
+
+    #[test]
+    fn windows_become_clipped_fractions_of_their_screen() {
+        use capture::WindowRect;
+        let frame = Frame {
+            image: RgbaImage::new(1, 1),
+            x: 1000,
+            y: 0,
+            width: 1000,
+            height: 500,
+        };
+        let windows = [
+            // Inside: a quarter-width window, top-left at the centre.
+            WindowRect {
+                x: 1500.0,
+                y: 250.0,
+                width: 250.0,
+                height: 125.0,
+            },
+            // Hanging off the left edge into the previous screen: clipped.
+            WindowRect {
+                x: 900.0,
+                y: 0.0,
+                width: 200.0,
+                height: 500.0,
+            },
+            // Entirely on another screen: left out.
+            WindowRect {
+                x: 0.0,
+                y: 0.0,
+                width: 400.0,
+                height: 300.0,
+            },
+        ];
+        assert_eq!(
+            windows_on(&frame, &windows),
+            vec![[0.5, 0.5, 0.75, 0.75], [0.0, 0.0, 0.1, 1.0]]
+        );
+        assert_eq!(pointer_fraction(&frame, 1250, 100), [0.25, 0.2]);
     }
 
     #[test]
