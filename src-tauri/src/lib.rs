@@ -1,5 +1,6 @@
 mod capture;
 mod output;
+mod prefs;
 mod region;
 mod settings;
 mod shortcut;
@@ -15,6 +16,7 @@ use tauri::{AppHandle, RunEvent};
 
 const MENU_FULLSCREEN: &str = "capture-fullscreen";
 const MENU_REGION: &str = "capture-region";
+const MENU_PREFS: &str = "preferences";
 const MENU_QUIT: &str = "quit";
 
 /// How long to wait after a menu click before capturing, so the closing
@@ -42,6 +44,7 @@ pub fn run() {
             region::region_set_layer,
             region::region_finish,
             region::region_cancel,
+            prefs::prefs_get,
             toast::toast_content,
             toast::toast_ready,
             toast::toast_close,
@@ -80,12 +83,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         true,
         Some(shortcut::REGION_ACCELERATOR),
     )?;
+    let prefs = MenuItem::with_id(app, MENU_PREFS, "首选项…", true, Some("CmdOrCtrl+,"))?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "退出 zrop", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
             &fullscreen,
             &region,
+            &PredefinedMenuItem::separator(app)?,
+            &prefs,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -104,6 +110,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_FULLSCREEN => start_capture(app.clone(), region::Mode::Screen, MENU_CLOSE_DELAY),
             MENU_REGION => start_capture(app.clone(), region::Mode::Region, MENU_CLOSE_DELAY),
+            MENU_PREFS => prefs::open(app),
             MENU_QUIT => app.exit(0),
             _ => {}
         })
