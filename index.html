@@ -30,9 +30,18 @@
         </button>
       </div>
       <span class="sep"></span>
-      <div class="group" id="colors" aria-label="颜色"></div>
-      <span class="sep"></span>
-      <div class="group" id="widths" aria-label="粗细"></div>
+      <div class="dropdown">
+        <button type="button" class="dd-toggle" data-dropdown="colors" title="颜色" aria-haspopup="true" aria-expanded="false">
+          <span class="current-color"></span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+        </button>
+        <div class="dd-menu" id="colors" aria-label="颜色" hidden></div>
+      </div>
+      <div class="dropdown">
+        <button type="button" class="dd-toggle" data-dropdown="widths" title="粗细" aria-haspopup="true" aria-expanded="false">
+          <span class="current-width"><span></span></span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+        </button>
+        <div class="dd-menu dd-list" id="widths" aria-label="粗细" hidden></div>
+      </div>
       <span class="sep"></span>
       <button type="button" data-command="undo" title="撤销（⌘Z）">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
