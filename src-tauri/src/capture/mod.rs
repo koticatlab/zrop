@@ -110,13 +110,14 @@ impl Frame {
     }
 }
 
-/// The monitor under the cursor, for placing small windows: its origin and
-/// width in [`BOUNDS_ARE_PHYSICAL`] units and its scale factor (physical
+/// The monitor under the cursor, for placing windows: its bounds in
+/// [`BOUNDS_ARE_PHYSICAL`] units and its scale factor (physical
 /// pixels per logical pixel).
 pub struct MonitorAt {
     pub x: i32,
     pub y: i32,
     pub width: u32,
+    pub height: u32,
     pub scale: f64,
 }
 
@@ -129,6 +130,7 @@ pub fn monitor_at_cursor() -> Option<MonitorAt> {
         x: monitor.x().ok()?,
         y: monitor.y().ok()?,
         width: monitor.width().ok()?,
+        height: monitor.height().ok()?,
         scale: f64::from(monitor.scale_factor().unwrap_or(1.0)).max(0.1),
     })
 }

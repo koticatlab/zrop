@@ -223,6 +223,7 @@ mod tests {
             x: 1920,
             y: 0,
             width: 2880,
+            height: 1620,
             scale: 1.5,
         };
         let tauri::Position::Physical(p) = toast_position(&m, true) else {
@@ -235,6 +236,7 @@ mod tests {
             x: 0,
             y: 0,
             width: 1440,
+            height: 900,
             scale: 2.0,
         };
         let tauri::Position::Logical(p) = toast_position(&m, false) else {
