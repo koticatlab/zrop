@@ -180,3 +180,17 @@ function drawArrow(ctx: CanvasRenderingContext2D, from: Point, to: Point, width:
   ctx.closePath();
   ctx.fill();
 }
+
+/** The area a text annotation covers, for clicking on it. */
+export function textBounds(
+  ctx: CanvasRenderingContext2D,
+  shape: TextShape,
+): { x: number; y: number; width: number; height: number } {
+  ctx.save();
+  ctx.font = textFont(shape.style);
+  const lines = shape.text.split("\n");
+  const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
+  ctx.restore();
+  const height = lines.length * fontSize(shape.style.width) * LINE_HEIGHT;
+  return { x: shape.at.x, y: shape.at.y, width, height };
+}
