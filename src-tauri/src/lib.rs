@@ -1,5 +1,6 @@
 mod capture;
 mod output;
+mod region;
 
 use std::time::Duration;
 
@@ -19,6 +20,16 @@ const MENU_CLOSE_DELAY: Duration = Duration::from_millis(250);
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .manage(region::Pending::default())
+        .register_uri_scheme_protocol(region::FRAME_SCHEME, |ctx, _request| {
+            region::serve_frame(ctx.app_handle())
+        })
+        .invoke_handler(tauri::generate_handler![
+            region::region_frame,
+            region::region_ready,
+            region::region_finish,
+            region::region_cancel,
+        ])
         .setup(|app| {
             // A menu bar app: no Dock icon, no app menu.
             #[cfg(target_os = "macos")]
@@ -43,7 +54,7 @@ pub fn run() {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let fullscreen = MenuItem::with_id(app, MENU_FULLSCREEN, "截取全屏", true, None::<&str>)?;
-    let region = MenuItem::with_id(app, MENU_REGION, "框选截屏", false, None::<&str>)?;
+    let region = MenuItem::with_id(app, MENU_REGION, "框选截屏", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "退出 zrop", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -64,6 +75,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_FULLSCREEN => capture_fullscreen(app.clone()),
+            MENU_REGION => capture_region(app.clone()),
             MENU_QUIT => app.exit(0),
             _ => {}
         })
@@ -79,7 +91,16 @@ fn capture_fullscreen(app: AppHandle) {
     });
 }
 
-fn report(app: &AppHandle, result: Result<std::path::PathBuf, String>) {
+fn capture_region(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(MENU_CLOSE_DELAY);
+        if let Err(err) = region::start(&app) {
+            report(&app, Err(err));
+        }
+    });
+}
+
+pub(crate) fn report(app: &AppHandle, result: Result<std::path::PathBuf, String>) {
     let tooltip = match result {
         Ok(path) => {
             println!("zrop: saved {}", path.display());
