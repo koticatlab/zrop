@@ -18,6 +18,7 @@ A cross-platform screenshot tool for Windows, macOS and Linux, built with Rust a
 - After a region is selected it stays on screen with a toolbar. 保存 opens the system save panel, starting in the folder used last time (`settings.rs`, Downloads the first time). 复制 only copies. While the panel is open zrop stays in front; afterwards focus goes back to the previous app.
 - After every capture a toast (`toast/`, `toast.html`) says what happened. It is a borderless window that never takes focus. Write failures caused by macOS privacy settings get a button that opens System Settings › Files and Folders; the folder descriptions macOS shows live in `src-tauri/Info.plist`.
 - On macOS the clipboard gets both PNG and TIFF (`output/macos.rs`), because browsers and many chat apps only read PNG.
+- Global shortcuts live in `src-tauri/src/shortcut.rs`: ⌘1 (Ctrl+1 elsewhere) starts a region capture. They are system-wide, so the combination stops reaching other apps while zrop runs. A shortcut that fails to register is reported in a toast; it does not stop zrop from starting.
 - Tray menu clicks wait `MENU_CLOSE_DELAY` before capturing, so the closing menu stays out of the shot.
 - Wayland does not allow silent full-screen capture. The portal may show a system prompt. Design flows that work with that prompt; don't try to get around it.
 
