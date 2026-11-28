@@ -12,6 +12,8 @@
 mod macos;
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::http::{Response, StatusCode, header};
@@ -28,6 +30,14 @@ pub const FRAME_SCHEME: &str = "zrop";
 const OVERLAY_PREFIX: &str = "overlay-";
 /// Sent to the other overlays when a selection starts on one of them.
 const CLEAR_EVENT: &str = "region-clear";
+/// Screen mode: sent to the overlay the cursor has moved onto.
+const SELECT_SCREEN_EVENT: &str = "region-select-screen";
+/// How often screen mode checks which screen the cursor is on.
+const FOLLOW_INTERVAL: Duration = Duration::from_millis(40);
+
+/// Tells captures apart, so a cursor-following thread from an earlier
+/// capture stops instead of driving a newer one.
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
 fn overlay_label(index: usize) -> String {
     format!("{OVERLAY_PREFIX}{index}")
@@ -39,6 +49,7 @@ fn overlay_index(label: &str) -> Option<usize> {
 
 /// A region capture in progress.
 struct Session {
+    id: u64,
     mode: Mode,
     /// One frozen frame per monitor, indexed like the overlay labels.
     frames: Vec<Frame>,
@@ -83,7 +94,9 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     let previous_app = macos::frontmost_app();
     #[cfg(not(target_os = "macos"))]
     let previous_app = None;
+    let id = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
     *state.0.lock().unwrap() = Some(Session {
+        id,
         mode,
         frames,
         cursor_index,
@@ -102,7 +115,46 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
             }
         }
     })
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+
+    if mode == Mode::Screen {
+        let handle = app.clone();
+        std::thread::spawn(move || follow_cursor(&handle, id, cursor_index));
+    }
+    Ok(())
+}
+
+/// Screen mode: move the selection to whichever screen the cursor is on,
+/// without waiting for a click, and give that screen's overlay the
+/// keyboard. Polls the cursor rather than relying on mouse-move events,
+/// which macOS does not reliably send to windows that are not key.
+fn follow_cursor(app: &AppHandle, id: u64, mut current: usize) {
+    loop {
+        std::thread::sleep(FOLLOW_INTERVAL);
+        let (cx, cy) = capture::cursor_position();
+        let target = {
+            let state = app.state::<Pending>();
+            let guard = state.0.lock().unwrap();
+            match guard.as_ref() {
+                Some(session) if session.id == id => {
+                    session.frames.iter().position(|f| f.contains(cx, cy))
+                }
+                _ => return, // this capture has ended
+            }
+        };
+        let Some(target) = target.filter(|&t| t != current) else {
+            continue;
+        };
+        current = target;
+        let label = overlay_label(target);
+        let _ = app.emit_to(label.as_str(), SELECT_SCREEN_EVENT, ());
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(window) = handle.get_webview_window(&label) {
+                let _ = window.set_focus();
+            }
+        });
+    }
 }
 
 fn open_overlay(

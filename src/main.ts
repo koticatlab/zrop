@@ -4,8 +4,8 @@
 // Two modes:
 // - region: drag to select -> the selection stays with a toolbar -> 保存 or
 //   复制. Dragging again replaces the selection.
-// - screen: the screen under the cursor starts selected whole; clicking
-//   another screen selects that one instead.
+// - screen: the screen under the cursor is selected whole, and the selection
+//   follows the cursor to whichever screen it moves onto.
 // Esc cancels in both.
 //
 // There is one overlay per monitor. Starting a selection on one tells Rust,
@@ -66,7 +66,7 @@ async function paintFrame(): Promise<void> {
   shot.getContext("2d")!.putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
 
   if (frame.mode === "screen") {
-    hint.textContent = "点击选择这块屏幕 · Esc 取消";
+    hint.textContent = "把鼠标移到这块屏幕即可选择 · Esc 取消";
     if (frame.active) selectWholeScreen();
   }
   await invoke("region_ready");
@@ -183,7 +183,18 @@ void thisWindow.listen<string>("region-clear", (event) => {
   if (!done && event.payload !== thisWindow.label) clearSelection();
 });
 
+// Screen mode: Rust watches the cursor and tells the overlay it moved onto.
+void thisWindow.listen("region-select-screen", () => {
+  if (!done && screenMode() && !selected) selectWholeScreen();
+});
+
 window.addEventListener("pointermove", (e) => {
+  // Screen mode: moving over this screen selects it (Rust also tracks the
+  // cursor, since mouse moves are not always delivered to inactive windows).
+  if (screenMode()) {
+    if (!done && !selected) selectWholeScreen();
+    return;
+  }
   if (!anchor || done) return;
   draw(rectBetween(anchor, { x: e.clientX, y: e.clientY }));
 });

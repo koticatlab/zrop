@@ -22,6 +22,12 @@ pub struct Frame {
     pub height: u32,
 }
 
+/// Cursor position in the OS's logical coordinate space (points on macOS),
+/// the same space as [`Frame`]'s `x`/`y`.
+pub fn cursor_position() -> (i32, i32) {
+    platform::cursor_position()
+}
+
 /// Capture every monitor at once, for selecting a region on any of them.
 /// Returns the frames and the index of the one under the cursor.
 pub fn capture_all_monitors() -> Result<(Vec<Frame>, usize), String> {
