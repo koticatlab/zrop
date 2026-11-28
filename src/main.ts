@@ -25,10 +25,13 @@ import {
   saveStyle,
   LINE_HEIGHT,
   fontSize,
+  textBounds,
   textFont,
   type Point,
   type Shape,
   type StrokeShape,
+  type Style,
+  type TextShape,
   type Tool,
 } from "./annotate";
 
@@ -86,8 +89,14 @@ let style = loadStyle();
 const shapes: Shape[] = [];
 /** The shape being drawn right now. */
 let draft: StrokeShape | null = null;
-/** The text being typed, and where it goes; null when not typing. */
-let editing: { at: Point; field: HTMLTextAreaElement } | null = null;
+/** The text being typed; null when not typing. */
+let editing: {
+  at: Point;
+  field: HTMLTextAreaElement;
+  style: Style;
+  /** Which existing text annotation is being changed; null for new text. */
+  index: number | null;
+} | null = null;
 /** Whether Rust has pinned the selection to this overlay. */
 let locked = false;
 
@@ -209,7 +218,10 @@ function renderMarks(): void {
   ctx.beginPath();
   ctx.rect(selected.x, selected.y, selected.width, selected.height);
   ctx.clip();
-  for (const shape of shapes) drawShape(ctx, shape);
+  shapes.forEach((shape, i) => {
+    // The text being edited is shown by its field instead.
+    if (i !== editing?.index) drawShape(ctx, shape);
+  });
   if (draft) drawShape(ctx, draft);
   ctx.restore();
   undoButton.disabled = shapes.length === 0;
@@ -226,19 +238,36 @@ function setTool(next: Tool | null): void {
   document.body.classList.toggle("text-tool", tool === "text");
 }
 
-function setStyle(next: Partial<typeof style>): void {
+/** Change the colour or width. While an existing text is being edited the
+ *  change applies to that text only; otherwise it is the style for new
+ *  annotations, and is remembered. */
+function setStyle(next: Partial<Style>): void {
+  if (editing?.index != null) {
+    editing.style = { ...editing.style, ...next };
+    styleField(editing.field, editing.style);
+    showStyle(editing.style);
+    return;
+  }
   style = { ...style, ...next };
   saveStyle(style);
+  if (editing) {
+    editing.style = { ...style };
+    styleField(editing.field, editing.style);
+  }
+  showStyle(style);
+}
+
+/** Show `s` in the colour and width dropdowns. */
+function showStyle(s: Style): void {
   for (const b of colorsEl.querySelectorAll<HTMLButtonElement>("[data-color]")) {
-    b.setAttribute("aria-pressed", String(b.dataset.color === style.color));
+    b.setAttribute("aria-pressed", String(b.dataset.color === s.color));
   }
   for (const b of widthsEl.querySelectorAll<HTMLButtonElement>("[data-width]")) {
-    b.setAttribute("aria-pressed", String(Number(b.dataset.width) === style.width));
+    b.setAttribute("aria-pressed", String(Number(b.dataset.width) === s.width));
   }
-  // The dropdown buttons show the current choice.
-  toolbar.querySelector<HTMLSpanElement>(".current-color")!.style.background = style.color;
+  toolbar.querySelector<HTMLSpanElement>(".current-color")!.style.background = s.color;
   // The width sample stays white: it shows thickness, not colour.
-  toolbar.querySelector<HTMLSpanElement>(".current-width span")!.style.height = `${style.width}px`;
+  toolbar.querySelector<HTMLSpanElement>(".current-width span")!.style.height = `${s.width}px`;
 }
 
 // ---- Dropdowns (colour, width)
@@ -273,29 +302,28 @@ function lock(): void {
 }
 
 function undo(): void {
+  commitText();
   shapes.pop();
   renderMarks();
 }
 
 // ---- Text
 
-/** Start typing at `at`, in the current colour and size. */
-function startText(at: Point): void {
+/** Start typing new text at `at` in the current style, or, with `index`,
+ *  edit that existing text annotation in place. */
+function startText(at: Point, index: number | null = null): void {
   commitText();
   lock();
+  const existing = index === null ? null : (shapes[index] as TextShape);
+  const textStyle = existing ? { ...existing.style } : { ...style };
   const field = document.createElement("textarea");
   field.className = "text-editor";
   field.rows = 1;
   field.spellcheck = false;
-  const size = fontSize(style.width);
-  Object.assign(field.style, {
-    left: `${at.x}px`,
-    top: `${at.y}px`,
-    font: textFont(style),
-    lineHeight: String(LINE_HEIGHT),
-    color: style.color,
-    minHeight: `${size * LINE_HEIGHT}px`,
-  });
+  field.value = existing?.text ?? "";
+  field.style.left = `${at.x}px`;
+  field.style.top = `${at.y}px`;
+  styleField(field, textStyle);
   field.addEventListener("input", () => fitText(field));
   field.addEventListener("keydown", (e) => {
     e.stopPropagation(); // typing must not trigger the overlay's shortcuts
@@ -308,9 +336,37 @@ function startText(at: Point): void {
     }
   });
   document.body.append(field);
-  editing = { at, field };
+  editing = { at, field, style: textStyle, index };
+  if (existing) showStyle(textStyle);
   fitText(field);
+  renderMarks(); // hide the original while its field is shown
   field.focus();
+  field.select();
+}
+
+function styleField(field: HTMLTextAreaElement, s: Style): void {
+  Object.assign(field.style, {
+    font: textFont(s),
+    lineHeight: String(LINE_HEIGHT),
+    color: s.color,
+    minHeight: `${fontSize(s.width) * LINE_HEIGHT}px`,
+  });
+  fitText(field);
+}
+
+/** The topmost text annotation under `p`, if any. */
+function textAt(p: Point): number | null {
+  const ctx = marks.getContext("2d")!;
+  const pad = 4;
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    const shape = shapes[i];
+    if (shape.tool !== "text") continue;
+    const b = textBounds(ctx, shape);
+    if (p.x >= b.x - pad && p.x <= b.x + b.width + pad && p.y >= b.y - pad && p.y <= b.y + b.height + pad) {
+      return i;
+    }
+  }
+  return null;
 }
 
 /** Grow the field with its text, so what you type is laid out like the
@@ -326,21 +382,34 @@ function fitText(field: HTMLTextAreaElement): void {
   field.style.height = `${field.scrollHeight}px`;
 }
 
-/** Turn the typed text into an annotation (empty text is dropped). */
+/** Turn the typed text into an annotation. New empty text is dropped; an
+ *  edited text emptied out is deleted. */
 function commitText(): void {
   if (!editing) return;
-  const { at, field } = editing;
+  const { at, field, index } = editing;
+  const textStyle = editing.style;
   editing = null;
   const text = field.value.replace(/\s+$/, "");
   field.remove();
-  if (text) shapes.push({ tool: "text", style: { ...style }, at, text });
+  const shape: TextShape = { tool: "text", style: textStyle, at, text };
+  if (index === null) {
+    if (text) shapes.push(shape);
+  } else if (text) {
+    shapes[index] = shape;
+  } else {
+    shapes.splice(index, 1);
+  }
+  showStyle(style);
   renderMarks();
 }
 
+/** Stop typing without keeping the changes. */
 function discardText(): void {
   if (!editing) return;
   editing.field.remove();
   editing = null;
+  showStyle(style);
+  renderMarks(); // an edited text reappears unchanged
 }
 
 function buildStylePickers(): void {
@@ -372,7 +441,7 @@ function buildStylePickers(): void {
     b.innerHTML = `<span class="width-sample" style="height:${width}px"></span>${labels[i] ?? ""}`;
     widthsEl.append(b);
   });
-  setStyle({});
+  showStyle(style);
 }
 
 /** Draw the annotations at the capture's physical resolution and hand the
@@ -439,18 +508,20 @@ window.addEventListener("pointerdown", (e) => {
     return;
   }
   const p = pointOf(e);
-  if (editing && e.target === editing.field) return; // clicking inside the text being typed
+  if (editing) {
+    // A click inside the field is typing; anywhere else finishes the text.
+    if (e.target !== editing.field) commitText();
+    return;
+  }
 
   // Drawing an annotation inside the selection.
   if (selected && tool) {
-    if (editing) {
-      commitText(); // a click elsewhere finishes the text being typed
-      return;
-    }
     if (!inside(selected, p)) return; // with a tool active, outside clicks do nothing
     if (tool === "text") {
-      e.preventDefault(); // keep focus for the new text field
-      startText(p);
+      e.preventDefault(); // keep focus for the text field
+      const hit = textAt(p);
+      if (hit === null) startText(p);
+      else startText((shapes[hit] as TextShape).at, hit);
       return;
     }
     lock();
@@ -579,6 +650,16 @@ window.addEventListener("keydown", (e) => {
     const next = TOOL_KEYS[key];
     setTool(tool === next ? null : next);
   }
+});
+
+// Double-click an existing text, with any tool, to change it.
+window.addEventListener("dblclick", (e) => {
+  if (done || !selected || toolbar.contains(e.target as Node)) return;
+  if (editing && e.target === editing.field) return;
+  const hit = textAt({ x: e.clientX, y: e.clientY });
+  if (hit === null) return;
+  e.preventDefault();
+  startText((shapes[hit] as TextShape).at, hit);
 });
 
 window.addEventListener("resize", sizeMarks);
