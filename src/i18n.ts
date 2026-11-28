@@ -19,8 +19,7 @@ const MAC = navigator.userAgent.includes("Mac");
 
 const zhHans = {
   // Capture overlay
-  "hint.region": "单击选择窗口，或拖拽选择区域 · Esc 取消",
-  "hint.screen": "把鼠标移到这块屏幕即可选择 · Esc 取消",
+  "hint.region": "单击菜单栏截整屏，单击窗口截窗口，或拖拽选择区域 · Esc 取消",
   "toolbar": "截图操作",
   "tools": "标注工具",
   "tool.line": "线条（L，按住 Shift 锁定 45°）",
@@ -60,14 +59,12 @@ const zhHans = {
   "about.hideLicense": "收起许可证",
   "prefs.title": "首选项",
   "prefs.shortcuts": "快捷键",
-  "prefs.region": "框选截屏",
-  "prefs.screen": "截取全屏",
+  "prefs.region": "截屏",
   "prefs.recorder": "点击后按下新的快捷键",
   "prefs.recording": "按下新的快捷键…",
   "prefs.clear": "清除",
   "prefs.invalid": "无法识别这个快捷键",
   "prefs.needsModifier": MAC ? "需要包含 ⌘、⌃ 或 ⌥（F1–F12 除外）" : "需要包含 Ctrl、Alt 或 Win（F1–F12 除外）",
-  "prefs.duplicate": "已用于另一个操作",
   "prefs.unavailable": "已被系统或其他应用占用",
   "prefs.save": "保存",
   "prefs.saveLocation": "默认保存位置",
@@ -82,8 +79,7 @@ export type Key = keyof typeof zhHans;
 type Dict = Record<Key, string>;
 
 const zhHant: Dict = {
-  "hint.region": "按一下選取視窗，或拖曳選取區域 · Esc 取消",
-  "hint.screen": "將滑鼠移到這個螢幕即可選取 · Esc 取消",
+  "hint.region": "按一下選單列擷取整個螢幕，按一下視窗擷取視窗，或拖曳選取區域 · Esc 取消",
   "toolbar": "截圖操作",
   "tools": "標註工具",
   "tool.line": "線條（L，按住 Shift 鎖定 45°）",
@@ -121,14 +117,12 @@ const zhHant: Dict = {
   "about.hideLicense": "隱藏授權條款",
   "prefs.title": "偏好設定",
   "prefs.shortcuts": "快速鍵",
-  "prefs.region": "框選截圖",
-  "prefs.screen": "擷取全螢幕",
+  "prefs.region": "截圖",
   "prefs.recorder": "點一下後按下新的快速鍵",
   "prefs.recording": "按下新的快速鍵…",
   "prefs.clear": "清除",
   "prefs.invalid": "無法辨識這個快速鍵",
   "prefs.needsModifier": MAC ? "需要包含 ⌘、⌃ 或 ⌥（F1–F12 除外）" : "需要包含 Ctrl、Alt 或 Win（F1–F12 除外）",
-  "prefs.duplicate": "已用於另一個操作",
   "prefs.unavailable": "已被系統或其他應用程式佔用",
   "prefs.save": "儲存",
   "prefs.saveLocation": "預設儲存位置",
@@ -140,8 +134,7 @@ const zhHant: Dict = {
 };
 
 const en: Dict = {
-  "hint.region": "Click a window, or drag to select an area · Esc to cancel",
-  "hint.screen": "Move the pointer to a screen to select it · Esc to cancel",
+  "hint.region": "Click the menu bar for the whole screen, a window for that window, or drag an area · Esc to cancel",
   "toolbar": "Screenshot actions",
   "tools": "Annotation tools",
   "tool.line": "Line (L, hold Shift to snap to 45°)",
@@ -179,14 +172,12 @@ const en: Dict = {
   "about.hideLicense": "Hide License",
   "prefs.title": "Preferences",
   "prefs.shortcuts": "Shortcuts",
-  "prefs.region": "Capture Area",
-  "prefs.screen": "Capture Full Screen",
+  "prefs.region": "Take Screenshot",
   "prefs.recorder": "Click, then press the new shortcut",
   "prefs.recording": "Press the new shortcut…",
   "prefs.clear": "Clear",
   "prefs.invalid": "This shortcut isn't recognized",
   "prefs.needsModifier": MAC ? "Must include ⌘, ⌃ or ⌥ (except F1–F12)" : "Must include Ctrl, Alt or Win (except F1–F12)",
-  "prefs.duplicate": "Already used for the other action",
   "prefs.unavailable": "Already in use by the system or another app",
   "prefs.save": "Saving",
   "prefs.saveLocation": "Default save location",
@@ -198,8 +189,7 @@ const en: Dict = {
 };
 
 const fi: Dict = {
-  "hint.region": "Valitse ikkuna napsauttamalla tai alue vetämällä · Esc peruuttaa",
-  "hint.screen": "Valitse näyttö siirtämällä osoitin sen päälle · Esc peruuttaa",
+  "hint.region": "Napsauta valikkoriviä koko näyttöä varten, ikkunaa sitä varten tai valitse alue vetämällä · Esc peruuttaa",
   "toolbar": "Kuvakaappauksen toiminnot",
   "tools": "Merkintätyökalut",
   "tool.line": "Viiva (L, Shift lukitsee 45°:n kulmiin)",
@@ -237,8 +227,7 @@ const fi: Dict = {
   "about.hideLicense": "Piilota lisenssi",
   "prefs.title": "Asetukset",
   "prefs.shortcuts": "Pikanäppäimet",
-  "prefs.region": "Kaappaa alue",
-  "prefs.screen": "Kaappaa koko näyttö",
+  "prefs.region": "Ota kuvakaappaus",
   "prefs.recorder": "Napsauta ja paina uutta pikanäppäintä",
   "prefs.recording": "Paina uutta pikanäppäintä…",
   "prefs.clear": "Tyhjennä",
@@ -246,7 +235,6 @@ const fi: Dict = {
   "prefs.needsModifier": MAC
     ? "Pikanäppäimessä on oltava ⌘, ⌃ tai ⌥ (paitsi F1–F12)"
     : "Pikanäppäimessä on oltava Ctrl, Alt tai Win (paitsi F1–F12)",
-  "prefs.duplicate": "Käytössä jo toisessa toiminnossa",
   "prefs.unavailable": "Järjestelmä tai jokin muu sovellus käyttää jo tätä pikanäppäintä",
   "prefs.save": "Tallennus",
   "prefs.saveLocation": "Oletustallennuspaikka",
@@ -258,8 +246,7 @@ const fi: Dict = {
 };
 
 const es: Dict = {
-  "hint.region": "Haz clic en una ventana o arrastra para seleccionar un área · Esc para cancelar",
-  "hint.screen": "Mueve el puntero a una pantalla para seleccionarla · Esc para cancelar",
+  "hint.region": "Haz clic en la barra de menús para la pantalla completa, en una ventana para esa ventana, o arrastra un área · Esc para cancelar",
   "toolbar": "Acciones de captura",
   "tools": "Herramientas de anotación",
   "tool.line": "Línea (L, mantén Mayús para ajustar a 45°)",
@@ -297,14 +284,12 @@ const es: Dict = {
   "about.hideLicense": "Ocultar licencia",
   "prefs.title": "Preferencias",
   "prefs.shortcuts": "Atajos de teclado",
-  "prefs.region": "Capturar área",
-  "prefs.screen": "Capturar pantalla completa",
+  "prefs.region": "Hacer captura",
   "prefs.recorder": "Haz clic y pulsa el nuevo atajo",
   "prefs.recording": "Pulsa el nuevo atajo…",
   "prefs.clear": "Borrar",
   "prefs.invalid": "No se reconoce este atajo",
   "prefs.needsModifier": MAC ? "Debe incluir ⌘, ⌃ u ⌥ (salvo F1–F12)" : "Debe incluir Ctrl, Alt o Win (salvo F1–F12)",
-  "prefs.duplicate": "Ya se usa para la otra acción",
   "prefs.unavailable": "Ya lo usa el sistema u otra app",
   "prefs.save": "Guardado",
   "prefs.saveLocation": "Ubicación predeterminada",

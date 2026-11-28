@@ -1,8 +1,8 @@
 //! Screen capture UI: freeze every monitor, cover each with a borderless
 //! overlay window showing its frozen image, and let the user pick what to
-//! capture on any one of them: a dragged rectangle ([`Mode::Region`]) or a
-//! whole screen ([`Mode::Screen`]). The selection stays on screen until the
-//! user picks an action: save to a file or copy to the clipboard.
+//! capture on any one of them: a whole screen (click its menu bar), a
+//! window (click it) or an area (drag). The selection stays on screen until
+//! the user picks an action: save to a file or copy to the clipboard.
 //!
 //! Each frozen frame is served to its overlay as raw RGBA through the
 //! `zrop://` URI scheme, so a 5K screen is never PNG-encoded just to be
@@ -31,12 +31,10 @@ pub const FRAME_SCHEME: &str = "zrop";
 const OVERLAY_PREFIX: &str = "overlay-";
 /// Sent to the other overlays when a selection starts on one of them.
 const CLEAR_EVENT: &str = "region-clear";
-/// Screen mode: sent to the overlay the cursor has moved onto.
-const SELECT_SCREEN_EVENT: &str = "region-select-screen";
-/// Region mode: where the cursor is on the overlay it is over (fractions of
-/// the screen), or null to the one it just left.
+/// Where the cursor is on the overlay it is over (fractions of the screen),
+/// or null to the one it just left.
 const POINTER_EVENT: &str = "region-pointer";
-/// How often screen mode checks which screen the cursor is on.
+/// How often the cursor is checked.
 const FOLLOW_INTERVAL: Duration = Duration::from_millis(40);
 
 /// Tells captures apart, so a cursor-following thread from an earlier
@@ -89,34 +87,25 @@ impl Drop for StartingGuard {
 /// A region capture in progress.
 struct Session {
     id: u64,
-    mode: Mode,
     /// One frozen frame per monitor, indexed like the overlay labels.
     frames: Vec<Frame>,
     /// App windows on screen when the frames were taken, frontmost first:
-    /// region mode offers them to pick with a click.
+    /// a click picks one.
     windows: Vec<capture::WindowRect>,
+    /// The menu bars: pointing at one outlines that whole screen, and a
+    /// click picks it.
+    menu_bars: Vec<capture::WindowRect>,
     /// The monitor the cursor was on; its overlay takes keyboard focus.
     cursor_index: usize,
     /// The app that was in front before the overlays took focus; it gets
     /// focus back when they close.
     previous_app: PreviousApp,
     /// The overlay the user has started annotating on. Once set, the
-    /// selection stays there: screen mode stops following the cursor and
-    /// other overlays cannot start a new selection.
+    /// selection stays there: other overlays cannot start a new selection.
     locked_by: Option<usize>,
     /// Annotations drawn on overlay `.0`, as an RGBA layer the size of the
     /// cropped selection in physical pixels.
     layer: Option<(usize, RgbaImage)>,
-}
-
-/// What the user picks on the overlays.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    /// Drag a rectangle on any screen.
-    Region,
-    /// Choose a whole screen; the one under the cursor starts selected.
-    Screen,
 }
 
 /// The app that had focus before the overlay (macOS process id).
@@ -128,7 +117,7 @@ pub struct Pending(Mutex<Option<Session>>);
 
 /// Start a region capture. Called off the main thread, after the tray menu
 /// has had time to close.
-pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
+pub fn start(app: &AppHandle) -> Result<(), String> {
     // Only one start at a time: a shortcut and a menu click arriving
     // together must not both pass the "nothing open" check below.
     let Some(_starting) = begin_start() else {
@@ -142,6 +131,7 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     let (frames, cursor_index) = capture::capture_all_monitors()?;
     // At the same moment as the frames, so window outlines match the image.
     let windows = capture::app_windows();
+    let menu_bars = capture::menu_bars();
     let bounds: Vec<_> = frames
         .iter()
         .map(|f| (f.x, f.y, f.width, f.height))
@@ -153,9 +143,9 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     let id = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
     *state.0.lock().unwrap() = Some(Session {
         id,
-        mode,
         frames,
         windows,
+        menu_bars,
         cursor_index,
         previous_app,
         locked_by: None,
@@ -182,20 +172,20 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     })
     .map_err(|e| e.to_string())?;
 
-    // Screen mode: move the selection with the cursor. Region mode: tell
-    // the overlay under the cursor where it is, to outline the window there.
+    // Tell the overlay under the cursor where it is, so it can outline the
+    // window or screen a click would pick.
     let handle = app.clone();
-    std::thread::spawn(move || follow_cursor(&handle, id, cursor_index, mode));
+    std::thread::spawn(move || follow_cursor(&handle, id));
     Ok(())
 }
 
-/// Screen mode: move the selection to whichever screen the cursor is on,
-/// without waiting for a click, and give that screen's overlay the
-/// keyboard. Polls the cursor rather than relying on mouse-move events,
-/// which macOS does not reliably send to windows that are not key.
-fn follow_cursor(app: &AppHandle, id: u64, mut current: usize, mode: Mode) {
-    // Region mode: the last pointer position sent, so an unmoved cursor
-    // sends nothing.
+/// Report the cursor to the overlay it is over (as fractions of that
+/// screen), and null to the one it just left, so the page can outline the
+/// window or screen a click would pick. Polls the cursor rather than
+/// relying on mouse-move events, which macOS does not reliably send to
+/// overlays that are not key.
+fn follow_cursor(app: &AppHandle, id: u64) {
+    // The last position sent, so an unmoved cursor sends nothing.
     let mut last: Option<(usize, [f64; 2])> = None;
     loop {
         std::thread::sleep(FOLLOW_INTERVAL);
@@ -218,40 +208,47 @@ fn follow_cursor(app: &AppHandle, id: u64, mut current: usize, mode: Mode) {
         let Some((target, at)) = target else {
             continue;
         };
-        match mode {
-            // Show which window a click would pick, on whichever screen the
-            // cursor is: mouse moves are not reliably delivered to overlays
-            // that are not key.
-            Mode::Region => {
-                if last == Some((target, at)) {
-                    continue;
-                }
-                if let Some((old, _)) = last.filter(|(old, _)| *old != target) {
-                    let _ = app.emit_to(
-                        overlay_label(id, old).as_str(),
-                        POINTER_EVENT,
-                        None::<[f64; 2]>,
-                    );
-                }
-                let _ = app.emit_to(overlay_label(id, target).as_str(), POINTER_EVENT, Some(at));
-                last = Some((target, at));
-            }
-            Mode::Screen => {
-                if target == current {
-                    continue;
-                }
-                current = target;
-                let label = overlay_label(id, target);
-                let _ = app.emit_to(label.as_str(), SELECT_SCREEN_EVENT, ());
-                let handle = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    if let Some(window) = handle.get_webview_window(&label) {
-                        let _ = window.set_focus();
-                    }
-                });
-            }
+        if last == Some((target, at)) {
+            continue;
         }
+        if let Some((old, _)) = last.filter(|(old, _)| *old != target) {
+            let _ = app.emit_to(
+                overlay_label(id, old).as_str(),
+                POINTER_EVENT,
+                None::<[f64; 2]>,
+            );
+        }
+        let _ = app.emit_to(overlay_label(id, target).as_str(), POINTER_EVENT, Some(at));
+        last = Some((target, at));
     }
+}
+
+/// Fallback menu bar height (points) where none was found, e.g. while a
+/// full-screen app hides it: the top strip still picks the screen.
+const FALLBACK_TOP_BAR: f64 = 24.0;
+
+/// The menu bar's height on `frame`'s screen, as a fraction of the screen:
+/// the tallest menu bar along its top edge, else a fallback strip on macOS
+/// (other systems have no top menu bar).
+fn top_bar(frame: &Frame, menu_bars: &[capture::WindowRect]) -> f64 {
+    let (fx, fy) = (f64::from(frame.x), f64::from(frame.y));
+    let (fw, fh) = (f64::from(frame.width), f64::from(frame.height));
+    if fh <= 0.0 {
+        return 0.0;
+    }
+    let found = menu_bars
+        .iter()
+        .filter(|b| (b.y - fy).abs() < 1.0 && b.x < fx + fw && b.x + b.width > fx)
+        .map(|b| b.height)
+        .fold(0.0_f64, f64::max);
+    let height = if found > 0.0 {
+        found
+    } else if cfg!(target_os = "macos") {
+        FALLBACK_TOP_BAR
+    } else {
+        0.0
+    };
+    (height / fh).min(1.0)
 }
 
 /// Where the cursor is on `frame`'s monitor, as fractions of it.
@@ -452,9 +449,11 @@ pub struct FrameInfo {
     index: usize,
     width: u32,
     height: u32,
-    mode: Mode,
     /// Whether this overlay covers the screen the cursor was on.
     active: bool,
+    /// The menu bar's height as a fraction of the screen: pointing at the
+    /// top this far outlines the whole screen.
+    top_bar: f64,
     /// The app windows on this screen, frontmost first, as fractions of the
     /// screen: `[left, top, right, bottom]`, clipped to it.
     windows: Vec<[f64; 4]>,
@@ -476,8 +475,8 @@ pub fn region_frame(window: WebviewWindow, state: State<'_, Pending>) -> Result<
         index,
         width: frame.image.width(),
         height: frame.image.height(),
-        mode: session.mode,
         active: index == session.cursor_index,
+        top_bar: top_bar(frame, &session.menu_bars),
         windows: windows_on(frame, &session.windows),
     })
 }
@@ -917,6 +916,43 @@ mod tests {
             vec![[0.5, 0.5, 0.75, 0.75], [0.0, 0.0, 0.1, 1.0]]
         );
         assert_eq!(pointer_fraction(&frame, 1250, 100), [0.25, 0.2]);
+    }
+
+    #[test]
+    fn top_bar_is_the_menu_bar_along_the_screen_top() {
+        use capture::WindowRect;
+        let side = Frame {
+            image: RgbaImage::new(1, 1),
+            x: 1512,
+            y: -200,
+            width: 1920,
+            height: 1080,
+        };
+        let bars = [
+            // The main screen's notched bar: not this screen.
+            WindowRect {
+                x: 0.0,
+                y: 0.0,
+                width: 1512.0,
+                height: 37.0,
+            },
+            // This screen's bar.
+            WindowRect {
+                x: 1512.0,
+                y: -200.0,
+                width: 1920.0,
+                height: 24.0,
+            },
+        ];
+        assert_eq!(top_bar(&side, &bars), 24.0 / 1080.0);
+        // No bar found (a full-screen app hides it): a fallback strip on
+        // macOS, nothing elsewhere.
+        let expected = if cfg!(target_os = "macos") {
+            24.0 / 1080.0
+        } else {
+            0.0
+        };
+        assert_eq!(top_bar(&side, &[]), expected);
     }
 
     #[test]

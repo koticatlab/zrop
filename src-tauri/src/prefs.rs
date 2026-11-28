@@ -3,7 +3,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-use crate::shortcut::{self, Action, Bindings, Rejection};
+use crate::shortcut::{self, Bindings, Rejection};
 
 pub const PREFS_LABEL: &str = "preferences";
 
@@ -50,9 +50,8 @@ pub fn retitle(app: &AppHandle) {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prefs {
-    /// Accelerators in effect, e.g. "super+Digit1"; "" for none.
-    pub region_shortcut: String,
-    pub screen_shortcut: String,
+    /// The capture shortcut in effect, e.g. "super+Digit1"; "" for none.
+    pub shortcut: String,
     /// The folder chosen for saving, shown with `~` for home; `None` uses
     /// the last folder.
     pub save_dir: Option<String>,
@@ -60,12 +59,8 @@ pub struct Prefs {
 
 impl From<Bindings> for Prefs {
     fn from(b: Bindings) -> Self {
-        let text = |s: Option<tauri_plugin_global_shortcut::Shortcut>| {
-            s.map(|s| s.into_string()).unwrap_or_default()
-        };
         Prefs {
-            region_shortcut: text(b.region),
-            screen_shortcut: text(b.screen),
+            shortcut: b.capture.map(|s| s.into_string()).unwrap_or_default(),
             save_dir: None,
         }
     }
@@ -120,17 +115,13 @@ pub fn prefs_reset_save_dir(app: AppHandle) -> Prefs {
     snapshot(&app)
 }
 
-/// Change the shortcut for `action` to `accelerator` ("" clears it). On
-/// success returns the new preferences; otherwise why it was refused, and
-/// nothing changes.
+/// Change the capture shortcut to `accelerator` ("" clears it). On success
+/// returns the new preferences; otherwise why it was refused, and nothing
+/// changes.
 #[tauri::command]
-pub fn prefs_set_shortcut(
-    app: AppHandle,
-    action: Action,
-    accelerator: String,
-) -> Result<Prefs, Rejection> {
+pub fn prefs_set_shortcut(app: AppHandle, accelerator: String) -> Result<Prefs, Rejection> {
     let shortcut = shortcut::parse(&accelerator)?;
-    shortcut::set(&app, action, shortcut)?;
+    shortcut::set(&app, shortcut)?;
     Ok(snapshot(&app))
 }
 

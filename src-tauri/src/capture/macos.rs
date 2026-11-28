@@ -9,11 +9,39 @@ pub fn cursor_position() -> (i32, i32) {
     (point.x.floor() as i32, point.y.floor() as i32)
 }
 
-/// Windows on screen, frontmost first, in global display coordinates
-/// (points). Only ordinary app windows (layer 0): the menu bar, Dock,
-/// Control Center and other system layers are left out, and so are fully
-/// transparent windows and zrop's own.
+/// Ordinary app windows on screen (layer 0), frontmost first, in global
+/// display coordinates (points). The menu bar, Dock, Control Center and
+/// other system layers are left out, and so are fully transparent windows
+/// and zrop's own.
 pub fn app_windows() -> Vec<super::WindowRect> {
+    let own_pid = std::process::id() as i32;
+    on_screen()
+        .into_iter()
+        .filter(|w| w.layer == 0 && w.pid != own_pid && w.alpha > 0.0)
+        .map(|w| w.rect)
+        .collect()
+}
+
+/// The menu bars (one per screen when screens have separate Spaces).
+pub fn menu_bars() -> Vec<super::WindowRect> {
+    /// kCGMainMenuWindowLevel.
+    const MENU_BAR_LAYER: i32 = 24;
+    on_screen()
+        .into_iter()
+        .filter(|w| w.layer == MENU_BAR_LAYER)
+        .map(|w| w.rect)
+        .collect()
+}
+
+struct OnScreen {
+    layer: i32,
+    pid: i32,
+    alpha: f64,
+    rect: super::WindowRect,
+}
+
+/// Every window on screen, frontmost first, from one CoreGraphics query.
+fn on_screen() -> Vec<OnScreen> {
     use std::ffi::c_void;
 
     use objc2_core_foundation::{CFDictionary, CFNumber, CFNumberType, CFString, CGRect};
@@ -41,7 +69,6 @@ pub fn app_windows() -> Vec<super::WindowRect> {
         }
     }
 
-    let own_pid = std::process::id() as i32;
     let options =
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
     let Some(list) = CGWindowListCopyWindowInfo(options, 0) else {
@@ -57,9 +84,6 @@ pub fn app_windows() -> Vec<super::WindowRect> {
             let layer: i32 = number(dict, kCGWindowLayer, CFNumberType::IntType).unwrap_or(-1);
             let pid: i32 = number(dict, kCGWindowOwnerPID, CFNumberType::IntType).unwrap_or(0);
             let alpha: f64 = number(dict, kCGWindowAlpha, CFNumberType::DoubleType).unwrap_or(1.0);
-            if layer != 0 || pid == own_pid || alpha <= 0.0 {
-                continue;
-            }
             let bounds = get(dict, kCGWindowBounds) as *const CFDictionary;
             let mut rect = CGRect::default();
             if bounds.is_null()
@@ -67,11 +91,16 @@ pub fn app_windows() -> Vec<super::WindowRect> {
             {
                 continue;
             }
-            windows.push(super::WindowRect {
-                x: rect.origin.x,
-                y: rect.origin.y,
-                width: rect.size.width,
-                height: rect.size.height,
+            windows.push(OnScreen {
+                layer,
+                pid,
+                alpha,
+                rect: super::WindowRect {
+                    x: rect.origin.x,
+                    y: rect.origin.y,
+                    width: rect.size.width,
+                    height: rect.size.height,
+                },
             });
         }
     }

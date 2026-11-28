@@ -3,15 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES, initLanguage, t, type Key, type Lang, type Language } from "./i18n";
 
 interface Prefs {
-  /** Accelerators in effect, e.g. "super+Digit1"; "" for none. */
-  regionShortcut: string;
-  screenShortcut: string;
+  /** The capture shortcut in effect, e.g. "super+Digit1"; "" for none. */
+  shortcut: string;
   /** The folder chosen for saving (with ~ for home); null uses the last. */
   saveDir: string | null;
 }
 
-type Action = "region" | "screen";
-type Rejection = "invalid" | "needs-modifier" | "duplicate" | "unavailable";
+/** The one shortcut row ("region": the capture shortcut). */
+type Action = "region";
+type Rejection = "invalid" | "needs-modifier" | "unavailable";
 
 const MAC = navigator.userAgent.includes("Mac");
 
@@ -19,7 +19,6 @@ const MAC = navigator.userAgent.includes("Mac");
 const REJECTIONS: Record<Rejection, Key> = {
   invalid: "prefs.invalid",
   "needs-modifier": "prefs.needsModifier",
-  duplicate: "prefs.duplicate",
   unavailable: "prefs.unavailable",
 };
 
@@ -74,14 +73,14 @@ function acceleratorOf(e: KeyboardEvent): string | null {
 }
 
 const message = document.querySelector<HTMLParagraphElement>("#shortcut-message")!;
-let prefs: Prefs = { regionShortcut: "", screenShortcut: "", saveDir: null };
+let prefs: Prefs = { shortcut: "", saveDir: null };
 /** The row being recorded into, if any. */
 let recording: HTMLElement | null = null;
 /** The message on show, kept so it can be re-translated. */
 let lastRejection: Key | null = null;
 
-function shortcutOf(action: Action): string {
-  return action === "region" ? prefs.regionShortcut : prefs.screenShortcut;
+function shortcutOf(_action: Action): string {
+  return prefs.shortcut;
 }
 
 const saveDirEl = document.querySelector<HTMLSpanElement>("#save-dir")!;
@@ -123,9 +122,9 @@ async function stopRecording(): Promise<void> {
   await invoke("prefs_pause_shortcuts", { paused: false });
 }
 
-async function save(action: Action, accelerator: string): Promise<void> {
+async function save(_action: Action, accelerator: string): Promise<void> {
   try {
-    prefs = await invoke<Prefs>("prefs_set_shortcut", { action, accelerator });
+    prefs = await invoke<Prefs>("prefs_set_shortcut", { accelerator });
     lastRejection = null;
     message.textContent = "";
   } catch (rejection) {

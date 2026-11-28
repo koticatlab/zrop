@@ -1,7 +1,7 @@
-//! Global keyboard shortcuts: start a capture from any app without going
-//! through the menu bar. The user can change them in Preferences.
+//! The global shortcut: start a capture from any app without going through
+//! the menu bar. The user can change it in Preferences.
 //!
-//! Registered system-wide, so while zrop runs a combination no longer
+//! Registered system-wide, so while zrop runs the combination no longer
 //! reaches other apps (⌘1, for example, stops switching to the first tab in
 //! browsers).
 
@@ -13,70 +13,53 @@ use tauri_plugin_global_shortcut::{
     Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState,
 };
 
-use crate::region::Mode;
 use crate::settings::{self, ShortcutSettings};
 
-/// The shortcuts in effect: which action each one starts.
+/// The shortcut in effect, if any.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bindings {
-    pub region: Option<Shortcut>,
-    pub screen: Option<Shortcut>,
+    pub capture: Option<Shortcut>,
 }
 
 impl Bindings {
-    /// ⌘1 (Ctrl+1 elsewhere) starts a region capture; full screen has none.
+    /// ⌘1 (Ctrl+1 elsewhere).
     pub fn defaults() -> Self {
         Bindings {
-            region: Some(default_region()),
-            screen: None,
+            capture: Some(default_capture()),
         }
     }
 
+    /// From settings.json. The capture shortcut is stored under `region`
+    /// (its name before full-screen capture was folded into it); an old
+    /// `screen` shortcut is ignored.
     fn from_settings(saved: Option<&ShortcutSettings>) -> Self {
         let Some(saved) = saved else {
             return Self::defaults();
         };
-        let parse = |s: &str| {
-            if s.is_empty() {
+        Bindings {
+            capture: if saved.region.is_empty() {
                 None
             } else {
-                Shortcut::from_str(s).ok()
-            }
-        };
-        Bindings {
-            region: parse(&saved.region),
-            screen: parse(&saved.screen),
+                Shortcut::from_str(&saved.region).ok()
+            },
         }
     }
 
     fn to_settings(self) -> ShortcutSettings {
-        let text = |s: Option<Shortcut>| s.map(Shortcut::into_string).unwrap_or_default();
         ShortcutSettings {
-            region: text(self.region),
-            screen: text(self.screen),
+            region: self.capture.map(Shortcut::into_string).unwrap_or_default(),
+            screen: String::new(),
         }
     }
-
-    fn all(self) -> impl Iterator<Item = Shortcut> {
-        self.region.into_iter().chain(self.screen)
-    }
 }
 
-/// What a shortcut does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Action {
-    Region,
-    Screen,
-}
-
-/// The shortcuts in effect.
+/// The shortcut in effect.
 #[derive(Default)]
 pub struct State {
     bindings: Mutex<Bindings>,
 }
 
-fn default_region() -> Shortcut {
+fn default_capture() -> Shortcut {
     #[cfg(target_os = "macos")]
     let modifier = Modifiers::SUPER;
     #[cfg(not(target_os = "macos"))]
@@ -84,13 +67,13 @@ fn default_region() -> Shortcut {
     Shortcut::new(Some(modifier), Code::Digit1)
 }
 
-/// The shortcuts in effect now.
+/// The shortcut in effect now.
 pub fn current(app: &AppHandle) -> Bindings {
     *app.state::<State>().bindings.lock().unwrap()
 }
 
-/// Install the plugin and register the saved shortcuts (or the defaults).
-/// A shortcut another app already owns is reported to the user rather than
+/// Install the plugin and register the saved shortcut (or the default). A
+/// shortcut another app already owns is reported to the user rather than
 /// stopping zrop from starting.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.manage(State::default());
@@ -101,32 +84,25 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     )?;
     let wanted = Bindings::from_settings(settings::load(app).shortcuts.as_ref());
     *app.state::<State>().bindings.lock().unwrap() = wanted;
-    for shortcut in wanted.all() {
-        if let Err(err) = app.global_shortcut().register(shortcut) {
-            crate::report(
-                app,
-                Err(crate::i18n::format(
-                    crate::i18n::current(app),
-                    crate::i18n::Text::ShortcutUnavailable,
-                    &[&shortcut.into_string(), &err.to_string()],
-                )),
-            );
-        }
+    if let Some(shortcut) = wanted.capture
+        && let Err(err) = app.global_shortcut().register(shortcut)
+    {
+        crate::report(
+            app,
+            Err(crate::i18n::format(
+                crate::i18n::current(app),
+                crate::i18n::Text::ShortcutUnavailable,
+                &[&shortcut.into_string(), &err.to_string()],
+            )),
+        );
     }
     Ok(())
 }
 
 fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
-    if event.state() != ShortcutState::Pressed {
-        return;
-    }
-    let bindings = current(app);
-    // No menu to wait for: capture right away.
-    let start = |mode| crate::start_capture(app.clone(), mode, std::time::Duration::ZERO);
-    if bindings.region == Some(*shortcut) {
-        start(Mode::Region);
-    } else if bindings.screen == Some(*shortcut) {
-        start(Mode::Screen);
+    if event.state() == ShortcutState::Pressed && current(app).capture == Some(*shortcut) {
+        // No menu to wait for: capture right away.
+        crate::start_capture(app.clone(), std::time::Duration::ZERO);
     }
 }
 
@@ -140,8 +116,6 @@ pub enum Rejection {
     /// Needs ⌘, ⌃ or ⌥ (Shift alone would swallow ordinary typing), unless
     /// it is a function key.
     NeedsModifier,
-    /// Already used for the other action.
-    Duplicate,
     /// The system refused it, usually because another app owns it.
     Unavailable,
 }
@@ -174,22 +148,11 @@ pub fn parse(accelerator: &str) -> Result<Option<Shortcut>, Rejection> {
     Ok(Some(shortcut))
 }
 
-/// Set the shortcut for `action` (None clears it), register it, and save
-/// it. On any failure the previous shortcuts stay registered.
-pub fn set(
-    app: &AppHandle,
-    action: Action,
-    shortcut: Option<Shortcut>,
-) -> Result<Bindings, Rejection> {
+/// Set the capture shortcut (None clears it), register it, and save it. On
+/// failure the previous shortcut stays registered.
+pub fn set(app: &AppHandle, shortcut: Option<Shortcut>) -> Result<Bindings, Rejection> {
     let old = current(app);
-    let mut new = old;
-    match action {
-        Action::Region => new.region = shortcut,
-        Action::Screen => new.screen = shortcut,
-    }
-    if new.region.is_some() && new.region == new.screen {
-        return Err(Rejection::Duplicate);
-    }
+    let new = Bindings { capture: shortcut };
     if let Err(rejection) = register_exactly(app, new) {
         let _ = register_exactly(app, old);
         return Err(rejection);
@@ -199,7 +162,7 @@ pub fn set(
     let mut prefs = settings::load(app);
     prefs.shortcuts = Some(new.to_settings());
     if let Err(err) = settings::store(app, &prefs) {
-        eprintln!("zrop: cannot save the shortcuts: {err}");
+        eprintln!("zrop: cannot save the shortcut: {err}");
     }
     crate::refresh_tray_menu(app);
     Ok(new)
@@ -209,7 +172,7 @@ pub fn set(
 fn register_exactly(app: &AppHandle, bindings: Bindings) -> Result<(), Rejection> {
     let manager = app.global_shortcut();
     let _ = manager.unregister_all();
-    for shortcut in bindings.all() {
+    if let Some(shortcut) = bindings.capture {
         manager
             .register(shortcut)
             .map_err(|_| Rejection::Unavailable)?;
@@ -217,7 +180,7 @@ fn register_exactly(app: &AppHandle, bindings: Bindings) -> Result<(), Rejection
     Ok(())
 }
 
-/// Stop or restart all global shortcuts, while Preferences records one.
+/// Stop or restart the global shortcut, while Preferences records one.
 pub fn pause(app: &AppHandle, paused: bool) {
     if paused {
         let _ = app.global_shortcut().unregister_all();
@@ -232,40 +195,48 @@ mod tests {
 
     #[test]
     #[cfg(target_os = "macos")]
-    fn default_region_shortcut_is_command_1() {
-        let region = Bindings::defaults().region.unwrap();
-        assert_eq!(region, Shortcut::new(Some(Modifiers::SUPER), Code::Digit1));
-        assert_eq!(region.into_string(), "super+Digit1");
+    fn default_shortcut_is_command_1() {
+        let capture = Bindings::defaults().capture.unwrap();
+        assert_eq!(capture, Shortcut::new(Some(Modifiers::SUPER), Code::Digit1));
+        assert_eq!(capture.into_string(), "super+Digit1");
     }
 
     #[test]
     #[cfg(not(target_os = "macos"))]
-    fn default_region_shortcut_is_control_1() {
-        let region = Bindings::defaults().region.unwrap();
+    fn default_shortcut_is_control_1() {
+        let capture = Bindings::defaults().capture.unwrap();
         assert_eq!(
-            region,
+            capture,
             Shortcut::new(Some(Modifiers::CONTROL), Code::Digit1)
         );
     }
 
     #[test]
-    fn full_screen_has_no_shortcut_by_default() {
-        assert_eq!(Bindings::defaults().screen, None);
-    }
-
-    #[test]
-    fn saved_shortcuts_round_trip() {
+    fn saved_shortcut_round_trips_and_old_screen_shortcut_is_ignored() {
         let bindings = Bindings {
-            region: Some(Shortcut::new(
+            capture: Some(Shortcut::new(
                 Some(Modifiers::SUPER | Modifiers::SHIFT),
                 Code::Digit2,
             )),
-            screen: None,
         };
-        let saved = bindings.to_settings();
-        assert_eq!(saved.screen, "");
-        assert_eq!(Bindings::from_settings(Some(&saved)), bindings);
-        // Never changed: the defaults.
+        assert_eq!(
+            Bindings::from_settings(Some(&bindings.to_settings())),
+            bindings
+        );
+        // Saved before full screen was folded in: only `region` counts.
+        let old = ShortcutSettings {
+            region: "super+Digit1".into(),
+            screen: "super+Digit2".into(),
+        };
+        assert_eq!(
+            Bindings::from_settings(Some(&old))
+                .capture
+                .map(|s| s.into_string()),
+            Some("super+Digit1".to_string())
+        );
+        // Cleared stays cleared; never changed means the default.
+        let cleared = ShortcutSettings::default();
+        assert_eq!(Bindings::from_settings(Some(&cleared)).capture, None);
         assert_eq!(Bindings::from_settings(None), Bindings::defaults());
     }
 

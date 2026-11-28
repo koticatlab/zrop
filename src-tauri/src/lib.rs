@@ -17,7 +17,6 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, RunEvent};
 
-const MENU_FULLSCREEN: &str = "capture-fullscreen";
 const MENU_REGION: &str = "capture-region";
 const MENU_ABOUT: &str = "about";
 const MENU_PREFS: &str = "preferences";
@@ -98,15 +97,10 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     };
     let lang = i18n::current(app);
     let t = |key| i18n::text(lang, key);
-    let fullscreen = item(
-        MENU_FULLSCREEN,
-        t(i18n::Text::MenuFullScreen),
-        accel(bindings.screen),
-    )?;
     let region = item(
         MENU_REGION,
         t(i18n::Text::MenuRegion),
-        accel(bindings.region),
+        accel(bindings.capture),
     )?;
     let prefs = MenuItem::with_id(
         app,
@@ -122,7 +116,6 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(
         app,
         &[
-            &fullscreen,
             &region,
             &PredefinedMenuItem::separator(app)?,
             &prefs,
@@ -145,8 +138,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&tray_menu(app)?)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            MENU_FULLSCREEN => start_capture(app.clone(), region::Mode::Screen, MENU_CLOSE_DELAY),
-            MENU_REGION => start_capture(app.clone(), region::Mode::Region, MENU_CLOSE_DELAY),
+            MENU_REGION => start_capture(app.clone(), MENU_CLOSE_DELAY),
             MENU_ABOUT => about::open(app),
             MENU_PREFS => prefs::open(app),
             MENU_QUIT => app.exit(0),
@@ -166,10 +158,10 @@ pub(crate) fn refresh_tray_menu(app: &AppHandle) {
 
 /// Open the capture overlays after `delay`: from the tray menu, long enough
 /// for the menu to close so it is not in the shot; from a shortcut, none.
-pub(crate) fn start_capture(app: AppHandle, mode: region::Mode, delay: Duration) {
+pub(crate) fn start_capture(app: AppHandle, delay: Duration) {
     std::thread::spawn(move || {
         std::thread::sleep(delay);
-        if let Err(err) = region::start(&app, mode) {
+        if let Err(err) = region::start(&app) {
             report(&app, Err(err));
         }
     });
