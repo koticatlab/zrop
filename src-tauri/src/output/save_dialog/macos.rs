@@ -23,18 +23,24 @@ pub fn ask(
     screen: Bounds,
 ) -> Option<PathBuf> {
     let (tx, rx) = mpsc::channel();
+    let message = crate::i18n::text(crate::i18n::current(app), crate::i18n::Text::SavePanel);
     app.run_on_main_thread(move || {
-        let _ = tx.send(run(start_dir.as_deref(), &file_name, screen));
+        let _ = tx.send(run(start_dir.as_deref(), &file_name, screen, message));
     })
     .ok()?;
     rx.recv().ok().flatten()
 }
 
-fn run(start_dir: Option<&Path>, file_name: &str, screen: Bounds) -> Option<PathBuf> {
+fn run(
+    start_dir: Option<&Path>,
+    file_name: &str,
+    screen: Bounds,
+    message: &str,
+) -> Option<PathBuf> {
     let mtm = MainThreadMarker::new()?;
     let panel = NSSavePanel::savePanel(mtm);
     panel.setNameFieldStringValue(&NSString::from_str(file_name));
-    panel.setMessage(Some(&NSString::from_str("保存截图")));
+    panel.setMessage(Some(&NSString::from_str(message)));
     panel.setCanCreateDirectories(true);
     // SAFETY: reading a UniformTypeIdentifiers constant.
     panel.setAllowedContentTypes(&NSArray::from_slice(&[unsafe { UTTypePNG }]));

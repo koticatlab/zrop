@@ -105,8 +105,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         if let Err(err) = app.global_shortcut().register(shortcut) {
             crate::report(
                 app,
-                Err(format!(
-                    "快捷键 {shortcut} 注册失败（可能已被其他应用占用）：{err}"
+                Err(crate::i18n::format(
+                    crate::i18n::current(app),
+                    crate::i18n::Text::ShortcutUnavailable,
+                    &[&shortcut.into_string(), &err.to_string()],
                 )),
             );
         }

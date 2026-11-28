@@ -15,6 +15,7 @@
 // which clears the selection on all the others.
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { initLanguage, t } from "./i18n";
 import {
   COLORS,
   WIDTHS,
@@ -151,7 +152,8 @@ async function paintFrame(): Promise<void> {
   sizeMarks();
 
   if (frame.mode === "screen") {
-    hint.textContent = "把鼠标移到这块屏幕即可选择 · Esc 取消";
+    hint.dataset.i18n = "hint.screen"; // keeps it right if the language changes
+    hint.textContent = t("hint.screen");
     if (frame.active) void selectWholeScreen();
   }
   await invoke("region_ready");
@@ -571,21 +573,21 @@ function buildStylePickers(): void {
   }
   const custom = document.createElement("label");
   custom.className = "swatch custom-color";
-  custom.title = "自定义颜色";
-  custom.innerHTML = '<span></span><input type="color" aria-label="自定义颜色" />';
+  custom.dataset.i18nTitle = "color.custom";
+  custom.innerHTML = '<span></span><input type="color" data-i18n-aria="color.custom" />';
   const input = custom.querySelector("input")!;
   input.value = style.color;
   input.addEventListener("input", () => setStyle({ color: input.value }));
   input.addEventListener("change", closeMenus);
   colorsEl.append(custom);
 
-  const labels = ["细", "中", "粗"];
+  const labels = ["width.thin", "width.medium", "width.thick"];
   WIDTHS.forEach((width, i) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "width";
     b.dataset.width = String(width);
-    b.innerHTML = `<span class="width-sample" style="height:${width}px"></span>${labels[i] ?? ""}`;
+    b.innerHTML = `<span class="width-sample" style="height:${width}px"></span><span data-i18n="${labels[i]}"></span>`;
     widthsEl.append(b);
   });
   showStyle(style);
@@ -874,7 +876,9 @@ window.addEventListener("dblclick", (e) => {
 window.addEventListener("resize", sizeMarks);
 
 buildStylePickers();
-paintFrame().catch((err) => {
-  console.error("zrop overlay:", err);
-  void cancel();
-});
+initLanguage()
+  .then(paintFrame)
+  .catch((err) => {
+    console.error("zrop overlay:", err);
+    void cancel();
+  });

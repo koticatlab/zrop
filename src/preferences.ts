@@ -1,5 +1,6 @@
 // The preferences window: shortcuts and interface language.
 import { invoke } from "@tauri-apps/api/core";
+import { LANGUAGES, initLanguage, t, type Key, type Lang, type Language } from "./i18n";
 
 interface Prefs {
   /** Accelerators in effect, e.g. "super+Digit1"; "" for none. */
@@ -12,14 +13,12 @@ type Rejection = "invalid" | "needs-modifier" | "duplicate" | "unavailable";
 
 const MAC = navigator.userAgent.includes("Mac");
 
-const TEXT = {
-  recording: "按下新的快捷键…",
-  rejections: {
-    invalid: "无法识别这个快捷键",
-    "needs-modifier": MAC ? "需要包含 ⌘、⌃ 或 ⌥（F1–F12 除外）" : "需要包含 Ctrl、Alt 或 Win（F1–F12 除外）",
-    duplicate: "已用于另一个操作",
-    unavailable: "已被系统或其他应用占用",
-  } satisfies Record<Rejection, string>,
+/** The message for each reason a shortcut can be refused. */
+const REJECTIONS: Record<Rejection, Key> = {
+  invalid: "prefs.invalid",
+  "needs-modifier": "prefs.needsModifier",
+  duplicate: "prefs.duplicate",
+  unavailable: "prefs.unavailable",
 };
 
 /** Show an accelerator the way the platform writes shortcuts: ⌘⇧1 on
@@ -76,6 +75,8 @@ const message = document.querySelector<HTMLParagraphElement>("#shortcut-message"
 let prefs: Prefs = { regionShortcut: "", screenShortcut: "" };
 /** The row being recorded into, if any. */
 let recording: HTMLElement | null = null;
+/** The message on show, kept so it can be re-translated. */
+let lastRejection: Key | null = null;
 
 function shortcutOf(action: Action): string {
   return action === "region" ? prefs.regionShortcut : prefs.screenShortcut;
@@ -87,7 +88,7 @@ function render(): void {
     const recorder = row.querySelector<HTMLButtonElement>(".recorder")!;
     const isRecording = row === recording;
     recorder.classList.toggle("recording", isRecording);
-    recorder.textContent = isRecording ? TEXT.recording : displayShortcut(shortcutOf(action));
+    recorder.textContent = isRecording ? t("prefs.recording") : displayShortcut(shortcutOf(action));
     row.querySelector<HTMLButtonElement>(".clear")!.disabled = isRecording || !shortcutOf(action);
   }
 }
@@ -95,6 +96,7 @@ function render(): void {
 async function startRecording(row: HTMLElement): Promise<void> {
   if (recording) await stopRecording();
   recording = row;
+  lastRejection = null;
   message.textContent = "";
   render();
   // Stop the global shortcuts, so pressing the current one does not capture.
@@ -111,9 +113,12 @@ async function stopRecording(): Promise<void> {
 async function save(action: Action, accelerator: string): Promise<void> {
   try {
     prefs = await invoke<Prefs>("prefs_set_shortcut", { action, accelerator });
+    lastRejection = null;
     message.textContent = "";
   } catch (rejection) {
-    message.textContent = TEXT.rejections[rejection as Rejection] ?? String(rejection);
+    const reason = REJECTIONS[rejection as Rejection];
+    lastRejection = reason ?? null;
+    message.textContent = reason ? t(reason) : String(rejection);
   }
   render();
 }
@@ -150,7 +155,32 @@ document.addEventListener("click", (e) => {
 
 window.addEventListener("blur", () => void stopRecording());
 
+// ---- Language
+
+const languageSelect = document.querySelector<HTMLSelectElement>("#language")!;
+
+function fillLanguages(setting: Lang | null): void {
+  languageSelect.replaceChildren(
+    new Option(t("prefs.followSystem"), ""),
+    ...LANGUAGES.map(({ code, name }) => new Option(name, code)),
+  );
+  languageSelect.value = setting ?? "";
+}
+
+languageSelect.addEventListener("change", async () => {
+  const value = languageSelect.value || null;
+  // Rust applies it everywhere and tells every page (this one included).
+  await invoke<Language>("prefs_set_language", { language: value });
+});
+
 async function init(): Promise<void> {
+  const language = await initLanguage(() => {
+    // Re-render what is not plain [data-i18n] text.
+    void invoke<Language>("app_language").then((now) => fillLanguages(now.setting));
+    if (lastRejection) message.textContent = t(lastRejection);
+    render();
+  });
+  fillLanguages(language.setting);
   prefs = await invoke<Prefs>("prefs_get");
   render();
 }

@@ -41,7 +41,11 @@ pub fn save_as(
 
     super::write_png(&path, image).map_err(|e| match e.kind() {
         std::io::ErrorKind::PermissionDenied => SaveError::PermissionDenied(path.clone()),
-        _ => SaveError::Failed(format!("无法写入 {}：{e}", path.display())),
+        _ => SaveError::Failed(crate::i18n::format(
+            crate::i18n::current(app),
+            crate::i18n::Text::CannotWrite,
+            &[&path.display().to_string(), &e.to_string()],
+        )),
     })?;
 
     if let Some(dir) = path.parent() {
@@ -74,9 +78,15 @@ fn ask(
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("保存截图")
+        .set_title(crate::i18n::text(
+            crate::i18n::current(app),
+            crate::i18n::Text::SavePanel,
+        ))
         .set_file_name(file_name)
-        .add_filter("PNG 图片", &["png"])
+        .add_filter(
+            crate::i18n::text(crate::i18n::current(app), crate::i18n::Text::PngImage),
+            &["png"],
+        )
         .set_can_create_directories(true);
     if let Some(dir) = &start_dir {
         dialog = dialog.set_directory(dir);

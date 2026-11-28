@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>首选项</title>
+    <title data-i18n="prefs.title">首选项</title>
     <link rel="stylesheet" href="/src/preferences.css" />
     <script type="module" src="/src/preferences.ts"></script>
   </head>
@@ -11,22 +11,30 @@
   <body>
     <main>
       <section aria-labelledby="shortcuts-title">
-        <h2 id="shortcuts-title">快捷键</h2>
+        <h2 id="shortcuts-title" data-i18n="prefs.shortcuts"></h2>
         <div class="row" data-action="region">
-          <span class="label">框选截屏</span>
+          <span class="label" data-i18n="prefs.region"></span>
           <span class="controls">
-            <button type="button" class="recorder" title="点击后按下新的快捷键"></button>
-            <button type="button" class="clear" title="清除">×</button>
+            <button type="button" class="recorder" data-i18n-title="prefs.recorder"></button>
+            <button type="button" class="clear" data-i18n-title="prefs.clear" data-i18n-aria="prefs.clear">×</button>
           </span>
         </div>
         <div class="row" data-action="screen">
-          <span class="label">截取全屏</span>
+          <span class="label" data-i18n="prefs.screen"></span>
           <span class="controls">
-            <button type="button" class="recorder" title="点击后按下新的快捷键"></button>
-            <button type="button" class="clear" title="清除">×</button>
+            <button type="button" class="recorder" data-i18n-title="prefs.recorder"></button>
+            <button type="button" class="clear" data-i18n-title="prefs.clear" data-i18n-aria="prefs.clear">×</button>
           </span>
         </div>
         <p class="message" id="shortcut-message" role="status" aria-live="polite"></p>
+      </section>
+
+      <section aria-labelledby="language-title">
+        <h2 id="language-title" data-i18n="prefs.language"></h2>
+        <div class="row">
+          <label class="label" for="language" data-i18n="prefs.language"></label>
+          <select id="language"></select>
+        </div>
       </section>
     </main>
   </body>
