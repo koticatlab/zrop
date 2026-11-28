@@ -21,8 +21,11 @@ const MENU_CLOSE_DELAY: Duration = Duration::from_millis(250);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let builder = tauri::Builder::default();
+    // macOS uses the native save panel directly (output/save_dialog/macos.rs).
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+    let app = builder
         .manage(region::Pending::default())
         .manage(toast::Current::default())
         .register_uri_scheme_protocol(region::FRAME_SCHEME, |ctx, _request| {

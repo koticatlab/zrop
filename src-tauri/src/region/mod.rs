@@ -161,6 +161,7 @@ pub fn region_finish(app: AppHandle, selection: Selection, action: Action) -> Re
         to_pixels(&selection, frame.image.width(), frame.image.height()).ok_or("empty selection")?
     };
     let (frame, previous_app) = close_overlay(&app).ok_or("no region capture in progress")?;
+    let screen = (frame.x, frame.y, frame.width, frame.height);
     let (x, y, w, h) = rect;
     let cropped = image::imageops::crop_imm(&frame.image, x, y, w, h).to_image();
 
@@ -176,7 +177,7 @@ pub fn region_finish(app: AppHandle, selection: Selection, action: Action) -> Re
         // the keyboard; focus goes back once the user has chosen.
         Action::Save => {
             std::thread::spawn(move || {
-                let result = save_dialog::save_as(&app, &cropped);
+                let result = save_dialog::save_as(&app, &cropped, screen);
                 restore_focus(&app, previous_app);
                 match result {
                     Ok(Some(path)) => crate::report(&app, Ok(Notice::saved(path, false))),

@@ -1,13 +1,19 @@
 //! "Save as" for region captures: the system save panel, opened in the
-//! folder used last time (Downloads the first time).
+//! folder used last time (Downloads the first time) and centred on the
+//! screen the capture came from.
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
 use tauri::AppHandle;
-use tauri_plugin_dialog::DialogExt;
 
 use crate::settings;
+
+/// A screen's bounds in logical coordinates: `(x, y, width, height)`.
+pub type Bounds = (i32, i32, u32, u32);
 
 #[derive(Debug)]
 pub enum SaveError {
@@ -19,29 +25,19 @@ pub enum SaveError {
 
 /// Ask where to save, then write the PNG there. `Ok(None)` when the user
 /// cancels. Blocks until the panel closes, so call it off the main thread.
-pub fn save_as(app: &AppHandle, image: &RgbaImage) -> Result<Option<PathBuf>, SaveError> {
+pub fn save_as(
+    app: &AppHandle,
+    image: &RgbaImage,
+    screen: Bounds,
+) -> Result<Option<PathBuf>, SaveError> {
     let mut prefs = settings::load(app);
     let start_dir = starting_dir(prefs.last_save_dir.as_deref());
     let file_name = format!("zrop-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S"));
 
-    let mut dialog = app
-        .dialog()
-        .file()
-        .set_title("保存截图")
-        .set_file_name(file_name)
-        .add_filter("PNG 图片", &["png"])
-        .set_can_create_directories(true);
-    if let Some(dir) = &start_dir {
-        dialog = dialog.set_directory(dir);
-    }
-    let Some(chosen) = dialog.blocking_save_file() else {
+    let Some(chosen) = ask(app, start_dir, file_name, screen) else {
         return Ok(None);
     };
-    let path = with_png_extension(
-        chosen
-            .into_path()
-            .map_err(|e| SaveError::Failed(e.to_string()))?,
-    );
+    let path = with_png_extension(chosen);
 
     super::write_png(&path, image).map_err(|e| match e.kind() {
         std::io::ErrorKind::PermissionDenied => SaveError::PermissionDenied(path.clone()),
@@ -55,6 +51,37 @@ pub fn save_as(app: &AppHandle, image: &RgbaImage) -> Result<Option<PathBuf>, Sa
         }
     }
     Ok(Some(path))
+}
+
+#[cfg(target_os = "macos")]
+fn ask(
+    app: &AppHandle,
+    start_dir: Option<PathBuf>,
+    file_name: String,
+    screen: Bounds,
+) -> Option<PathBuf> {
+    macos::ask(app, start_dir, file_name, screen)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ask(
+    app: &AppHandle,
+    start_dir: Option<PathBuf>,
+    file_name: String,
+    _screen: Bounds,
+) -> Option<PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("保存截图")
+        .set_file_name(file_name)
+        .add_filter("PNG 图片", &["png"])
+        .set_can_create_directories(true);
+    if let Some(dir) = &start_dir {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.blocking_save_file()?.into_path().ok()
 }
 
 /// The folder used last time if it still exists, else Downloads.

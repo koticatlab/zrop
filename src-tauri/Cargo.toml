@@ -25,7 +25,6 @@ xcap = "0.9"
 chrono = "0.4.45"
 dirs = "7.0.0"
 image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
-tauri-plugin-dialog = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -37,14 +36,17 @@ panic = "abort"
 strip = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSResponder", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSWorkspace", "NSRunningApplication", "libc"] }
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSResponder", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSWorkspace", "NSRunningApplication", "libc", "NSSavePanel", "NSPanel", "NSView", "objc2-uniform-type-identifiers", "NSApplication"] }
 objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
 objc2-core-graphics = { version = "0.3", features = ["CGEvent", "CGEventTypes", "CGEventSource", "CGDirectDisplay"] }
-objc2-foundation = { version = "0.3", features = ["NSData", "NSArray", "NSString"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSArray", "NSString", "NSURL"] }
+objc2-uniform-type-identifiers = { version = "0.3", features = ["UTType", "UTCoreTypes"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 arboard = "3"
+tauri-plugin-dialog = "2"
 
 [profile.dev.package.image]
 opt-level = 3
