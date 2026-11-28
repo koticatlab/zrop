@@ -1,6 +1,6 @@
 // A magnifier beside the cursor while choosing what to capture: the frozen
 // screen's physical pixels around the pointer, enlarged without smoothing,
-// with the centre pixel marked and its position and colour below.
+// on a pixel grid with the centre pixel marked, and its colour below.
 
 export interface Point {
   x: number;
@@ -8,9 +8,9 @@ export interface Point {
 }
 
 /** Pixels shown across (odd, so one sits in the middle). */
-const PIXELS = 15;
-/** The magnified view's size in CSS pixels. */
-const SIZE = 120;
+const PIXELS = 11;
+/** The magnified view's size in CSS pixels: 12 per screen pixel. */
+const SIZE = 132;
 /** Distance from the cursor, in CSS pixels. */
 const OFFSET = 22;
 
@@ -32,6 +32,11 @@ export class Loupe {
     const dpr = window.devicePixelRatio || 1;
     this.view.width = Math.round(SIZE * dpr);
     this.view.height = Math.round(SIZE * dpr);
+    // The box is exactly as wide as the view, so the text below can never
+    // widen it (and push the crosshair off centre).
+    this.box.style.width = `${SIZE}px`;
+    this.view.style.width = `${SIZE}px`;
+    this.view.style.height = `${SIZE}px`;
   }
 
   hide(): void {
@@ -47,7 +52,7 @@ export class Loupe {
     const py = Math.min(this.source.height - 1, Math.max(0, Math.floor(p.y * sy)));
 
     this.draw(px, py);
-    this.info.textContent = `${px}, ${py} · ${this.colourAt(px, py)}`;
+    this.info.textContent = this.colourAt(px, py);
     this.box.hidden = false;
     this.place(p);
   }
@@ -61,6 +66,16 @@ export class Loupe {
     ctx.fillStyle = "#1e1e1e"; // shows beyond the screen edge
     ctx.fillRect(0, 0, w, w);
     ctx.drawImage(this.source, px - half, py - half, PIXELS, PIXELS, 0, 0, w, w);
+
+    // The pixel grid: one thin line between screen pixels, mid-grey and
+    // half transparent so it shows on light and dark alike.
+    const dpr = window.devicePixelRatio || 1;
+    ctx.fillStyle = "rgb(128 128 128 / 0.45)";
+    for (let i = 1; i < PIXELS; i++) {
+      const at = Math.round(i * cell);
+      ctx.fillRect(at, 0, dpr, w);
+      ctx.fillRect(0, at, w, dpr);
+    }
 
     // A faint crosshair through the centre row and column, and a box
     // around the centre pixel, dark under light so it shows on any colour.
