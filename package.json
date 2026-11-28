@@ -2,6 +2,8 @@
   "name": "zrop",
   "private": true,
   "version": "1.0.0",
+  "license": "MIT",
+  "author": "Zhou Yang",
   "type": "module",
   "scripts": {
     "dev": "vite",

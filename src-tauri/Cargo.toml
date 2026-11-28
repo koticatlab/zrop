@@ -2,7 +2,8 @@
 name = "zrop"
 version = "1.0.0"
 description = "Cross-platform screenshot tool"
-authors = ["koticatlab"]
+authors = ["Zhou Yang"]
+license = "MIT"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

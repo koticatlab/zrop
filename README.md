@@ -41,3 +41,7 @@ Runs the checks, builds `zrop.app` and a `.dmg`, signs them with the Developer I
 src/          front end (Vite + TypeScript)
 src-tauri/    Rust app (Tauri): capture, hotkeys, tray, clipboard
 ```
+
+## License
+
+Copyright © 2026 Zhou Yang. Released under the [MIT License](LICENSE).
