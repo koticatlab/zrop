@@ -37,6 +37,12 @@ opt-level = 3
 panic = "abort"
 strip = true
 
+# Build scripts and proc macros are dylibs loaded by the compiler; stripping
+# them corrupts them on current macOS toolchains ("mis-aligned LINKEDIT
+# string pool"), so only the app itself is stripped.
+[profile.release.build-override]
+strip = false
+
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = "0.3"
 objc2 = "0.6"
