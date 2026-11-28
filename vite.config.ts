@@ -10,10 +10,10 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  // Two pages: the region selection overlay and the post-capture toast.
+  // Pages: the capture overlay, the post-capture toast and preferences.
   build: {
     rollupOptions: {
-      input: { main: "index.html", toast: "toast.html" },
+      input: { main: "index.html", toast: "toast.html", preferences: "preferences.html" },
     },
   },
   // 2. tauri expects a fixed port, fail if that port is not available

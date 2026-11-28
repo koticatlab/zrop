@@ -13,6 +13,21 @@ const FILE_NAME: &str = "settings.json";
 pub struct Settings {
     /// The folder the user last saved a screenshot to.
     pub last_save_dir: Option<PathBuf>,
+    /// Interface language ("zh-Hans", "zh-Hant", "en", "fi", "es"); `None`
+    /// follows the system.
+    pub language: Option<String>,
+    /// Global shortcuts. `None` until the user changes one, so the built-in
+    /// defaults apply.
+    pub shortcuts: Option<ShortcutSettings>,
+}
+
+/// Global shortcuts as accelerator strings (e.g. "super+Digit1"); an empty
+/// string means no shortcut for that action.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ShortcutSettings {
+    pub region: String,
+    pub screen: String,
 }
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
@@ -60,9 +75,25 @@ mod tests {
 
         let settings = Settings {
             last_save_dir: Some(PathBuf::from("/tmp/shots")),
+            language: Some("fi".into()),
+            shortcuts: Some(ShortcutSettings {
+                region: "super+Digit1".into(),
+                screen: String::new(),
+            }),
         };
         write(&path, &settings).unwrap();
         assert_eq!(read(&path), settings);
+
+        // Files written before a field existed still load, with that
+        // field at its default.
+        std::fs::write(&path, br#"{"lastSaveDir":"/tmp/old"}"#).unwrap();
+        assert_eq!(
+            read(&path),
+            Settings {
+                last_save_dir: Some(PathBuf::from("/tmp/old")),
+                ..Settings::default()
+            }
+        );
 
         std::fs::write(&path, b"not json").unwrap();
         assert_eq!(read(&path), Settings::default());
