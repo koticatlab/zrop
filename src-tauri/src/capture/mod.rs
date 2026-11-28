@@ -39,6 +39,46 @@ pub struct Frame {
     pub height: u32,
 }
 
+/// A window's bounds, in the same units as [`Frame`]'s monitor bounds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Smallest window (either side, in monitor units) offered for capture;
+/// smaller ones are usually invisible helpers.
+const MIN_WINDOW_SIDE: f64 = 40.0;
+
+/// Ordinary app windows on screen, frontmost first, for picking a window to
+/// capture. Taken together with the frames, so they match the frozen image.
+pub fn app_windows() -> Vec<WindowRect> {
+    #[cfg(target_os = "macos")]
+    let windows = macos::app_windows();
+    // Elsewhere xcap lists the windows (without a layer to filter on).
+    #[cfg(not(target_os = "macos"))]
+    let windows = xcap::Window::all()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|w| !w.is_minimized().unwrap_or(true))
+        .filter(|w| w.pid().ok() != Some(std::process::id()))
+        .filter_map(|w| {
+            Some(WindowRect {
+                x: f64::from(w.x().ok()?),
+                y: f64::from(w.y().ok()?),
+                width: f64::from(w.width().ok()?),
+                height: f64::from(w.height().ok()?),
+            })
+        })
+        .collect::<Vec<_>>();
+    windows
+        .into_iter()
+        .filter(|w| w.width >= MIN_WINDOW_SIDE && w.height >= MIN_WINDOW_SIDE)
+        .collect()
+}
+
 /// Cursor position in the OS's logical coordinate space (points on macOS),
 /// the same space as [`Frame`]'s `x`/`y`.
 pub fn cursor_position() -> (i32, i32) {
@@ -172,5 +212,20 @@ mod tests {
         let left = frame(-1920, -180, 1920, 1080);
         assert!(left.contains(-1, -180));
         assert!(!left.contains(0, 10));
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    /// Lists the windows it would offer (needs a display):
+    /// `cargo test -- --ignored lists_app_windows --nocapture`
+    #[test]
+    #[ignore]
+    fn lists_app_windows() {
+        let windows = super::app_windows();
+        println!("{} app windows", windows.len());
+        for w in windows.iter().take(5) {
+            println!("  {:?}", w);
+        }
     }
 }

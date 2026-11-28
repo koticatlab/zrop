@@ -19,7 +19,7 @@ const MAC = navigator.userAgent.includes("Mac");
 
 const zhHans = {
   // Capture overlay
-  "hint.region": "拖拽选择区域 · Esc 取消",
+  "hint.region": "单击选择窗口，或拖拽选择区域 · Esc 取消",
   "hint.screen": "把鼠标移到这块屏幕即可选择 · Esc 取消",
   "toolbar": "截图操作",
   "tools": "标注工具",
@@ -82,7 +82,7 @@ export type Key = keyof typeof zhHans;
 type Dict = Record<Key, string>;
 
 const zhHant: Dict = {
-  "hint.region": "拖曳選取區域 · Esc 取消",
+  "hint.region": "按一下選取視窗，或拖曳選取區域 · Esc 取消",
   "hint.screen": "將滑鼠移到這個螢幕即可選取 · Esc 取消",
   "toolbar": "截圖操作",
   "tools": "標註工具",
@@ -140,7 +140,7 @@ const zhHant: Dict = {
 };
 
 const en: Dict = {
-  "hint.region": "Drag to select an area · Esc to cancel",
+  "hint.region": "Click a window, or drag to select an area · Esc to cancel",
   "hint.screen": "Move the pointer to a screen to select it · Esc to cancel",
   "toolbar": "Screenshot actions",
   "tools": "Annotation tools",
@@ -198,7 +198,7 @@ const en: Dict = {
 };
 
 const fi: Dict = {
-  "hint.region": "Valitse alue vetämällä · Esc peruuttaa",
+  "hint.region": "Valitse ikkuna napsauttamalla tai alue vetämällä · Esc peruuttaa",
   "hint.screen": "Valitse näyttö siirtämällä osoitin sen päälle · Esc peruuttaa",
   "toolbar": "Kuvakaappauksen toiminnot",
   "tools": "Merkintätyökalut",
@@ -258,7 +258,7 @@ const fi: Dict = {
 };
 
 const es: Dict = {
-  "hint.region": "Arrastra para seleccionar un área · Esc para cancelar",
+  "hint.region": "Haz clic en una ventana o arrastra para seleccionar un área · Esc para cancelar",
   "hint.screen": "Mueve el puntero a una pantalla para seleccionarla · Esc para cancelar",
   "toolbar": "Acciones de captura",
   "tools": "Herramientas de anotación",
