@@ -79,6 +79,18 @@ pub fn app_windows() -> Vec<WindowRect> {
         .collect()
 }
 
+/// The menu bars along the top of the screens (macOS); none elsewhere.
+pub fn menu_bars() -> Vec<WindowRect> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::menu_bars()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Vec::new()
+    }
+}
+
 /// Cursor position in the OS's logical coordinate space (points on macOS),
 /// the same space as [`Frame`]'s `x`/`y`.
 pub fn cursor_position() -> (i32, i32) {
@@ -227,5 +239,6 @@ mod window_tests {
         for w in windows.iter().take(5) {
             println!("  {:?}", w);
         }
+        println!("menu bars: {:?}", super::menu_bars());
     }
 }

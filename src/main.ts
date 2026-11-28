@@ -1,12 +1,10 @@
 // Capture overlay. Rust captures the monitors, opens this page in a hidden
 // borderless window over each one, and serves its frozen frame as raw RGBA.
 //
-// Two modes:
-// - region: drag to select -> the selection stays with a toolbar -> 保存 or
-//   复制. Dragging again replaces the selection.
-// - screen: the screen under the cursor is selected whole, and the selection
-//   follows the cursor to whichever screen it moves onto.
-// Esc cancels in both.
+// Pick what to capture: point at a screen's menu bar and click for the
+// whole screen, at a window and click for that window, or drag an area.
+// The selection stays with a toolbar -> 保存 or 复制; pressing again replaces
+// it. Esc cancels.
 //
 // With a selection, the toolbar also offers annotation tools. Starting to
 // annotate pins the selection: it no longer moves or gets replaced.
@@ -15,7 +13,7 @@
 // which clears the selection on all the others.
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { initLanguage, t } from "./i18n";
+import { initLanguage } from "./i18n";
 import {
   COLORS,
   WIDTHS,
@@ -47,9 +45,11 @@ interface FrameInfo {
   index: number;
   width: number;
   height: number;
-  mode: "region" | "screen";
   /** Whether this is the screen the cursor was on. */
   active: boolean;
+  /** The menu bar's height as a fraction of the screen: pointing there
+   *  picks the whole screen. */
+  topBar: number;
   /** App windows on this screen, frontmost first, as fractions of it:
    *  [left, top, right, bottom]. */
   windows: [number, number, number, number][];
@@ -89,7 +89,6 @@ const marks = document.querySelector<HTMLCanvasElement>("#marks")!;
 const selectionEl = document.querySelector<HTMLDivElement>("#selection")!;
 const sizeEl = document.querySelector<HTMLSpanElement>("#size")!;
 const toolbar = document.querySelector<HTMLDivElement>("#toolbar")!;
-const hint = document.querySelector<HTMLDivElement>("#hint")!;
 const colorsEl = document.querySelector<HTMLDivElement>("#colors")!;
 const widthsEl = document.querySelector<HTMLDivElement>("#widths")!;
 const undoButton = toolbar.querySelector<HTMLButtonElement>('[data-command="undo"]')!;
@@ -148,16 +147,20 @@ let dragging = false;
 let pressedWindow: Rect | null = null;
 /** App windows on this screen in CSS pixels, frontmost first. */
 let windowRects: Rect[] = [];
+/** The menu bar's height on this screen, in CSS pixels. */
+let topBarHeight = 0;
 
-/** The frontmost window under `p`, if any. */
+/** What a click at `p` would pick: the whole screen over its menu bar,
+ *  else the frontmost window there, else nothing. */
 function windowAt(p: Point): Rect | null {
+  if (p.y < topBarHeight) return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
   return windowRects.find((r) => inside(r, p)) ?? null;
 }
 
-/** Region mode, before anything is selected: outline the window the
- *  pointer is over (a click would pick it), or nothing. */
+/** Before anything is selected: outline what a click would pick (a window,
+ *  or the whole screen over its menu bar), or nothing. */
 function hoverWindow(rect: Rect | null): void {
-  if (done || screenMode() || selected || anchor || locked) return;
+  if (done || selected || anchor || locked) return;
   draw(rect);
 }
 
@@ -176,32 +179,15 @@ async function paintFrame(): Promise<void> {
     width: (r - l) * window.innerWidth,
     height: (b - t) * window.innerHeight,
   }));
+  topBarHeight = frame.topBar * window.innerHeight;
   sizeMarks();
-
-  if (frame.mode === "screen") {
-    hint.dataset.i18n = "hint.screen"; // keeps it right if the language changes
-    hint.textContent = t("hint.screen");
-    if (frame.active) void selectWholeScreen();
-  }
   await invoke("region_ready");
-}
-
-function screenMode(): boolean {
-  return frame?.mode === "screen";
 }
 
 /** Ask Rust to clear the other screens. False when another screen is
  *  already being annotated, in which case this one must not select. */
 function claim(): Promise<boolean> {
   return invoke<boolean>("region_claim");
-}
-
-/** Screen mode: select this whole screen and clear the others. */
-async function selectWholeScreen(): Promise<void> {
-  if (!(await claim()) || done) return;
-  selected = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-  draw(selected);
-  showToolbar(selected);
 }
 
 function rectBetween(a: Point, b: Point): Rect {
@@ -728,10 +714,6 @@ window.addEventListener("pointerdown", (e) => {
   // Once annotated, the selection stays put.
   if (shapes.length > 0) return;
 
-  if (screenMode()) {
-    if (!selected) void selectWholeScreen();
-    return;
-  }
   // A press starts either a click (pick the window under the pointer) or a
   // drag (select an area); which one is known once the pointer moves.
   // Either way it replaces the current selection.
@@ -755,12 +737,7 @@ void thisWindow.listen<string>("region-clear", (event) => {
   if (!done && !locked && event.payload !== thisWindow.label) clearSelection();
 });
 
-// Screen mode: Rust watches the cursor and tells the overlay it moved onto.
-void thisWindow.listen("region-select-screen", () => {
-  if (!done && screenMode() && !selected) void selectWholeScreen();
-});
-
-// Region mode: Rust reports where the cursor is on this screen (fractions),
+// Rust reports where the cursor is on this screen (fractions),
 // or null when it has left, so the window under it can be outlined even
 // before this overlay has received any mouse event.
 void thisWindow.listen<[number, number] | null>("region-pointer", (event) => {
@@ -795,12 +772,6 @@ window.addEventListener("pointermove", (e) => {
       draft.to = e.shiftKey ? constrain(draft.tool, draft.from, p) : p;
     }
     renderMarks();
-    return;
-  }
-  // Screen mode: moving over this screen selects it (Rust also tracks the
-  // cursor, since mouse moves are not always delivered to inactive windows).
-  if (screenMode()) {
-    if (!selected) void selectWholeScreen();
     return;
   }
   if (!anchor) {
@@ -885,7 +856,7 @@ toolbar.addEventListener("click", (e) => {
 window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   if (done || shapes.length > 0) return;
-  if (!screenMode() && (anchor || selected)) clearSelection();
+  if (anchor || selected) clearSelection();
   else void cancel();
 });
 

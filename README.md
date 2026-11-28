@@ -8,8 +8,10 @@ It is built with Rust and [Tauri 2](https://tauri.app). Rust handles screen capt
 
 zrop lives in the menu bar.
 
-- **截取全屏** (full screen): the screen under the cursor is selected; move the cursor to choose another screen.
-- **框选截屏** (region), or press **⌘1** anywhere: drag a rectangle on any screen.
+- **截屏** (screenshot), or press **⌘1** anywhere. Every screen freezes; then:
+  - point at a screen's menu bar and click to capture that whole screen,
+  - point at a window and click to capture that window,
+  - or drag to capture an area.
 
 Then choose **保存** (save, ⌘S) or **复制** (copy, ⌘C or Enter). Press Esc to cancel.
 

@@ -72,7 +72,6 @@ fn resolve(setting: Option<&str>) -> Lang {
 /// A string Rust shows to the user.
 #[derive(Debug, Clone, Copy)]
 pub enum Text {
-    MenuFullScreen,
     MenuRegion,
     MenuAbout,
     AboutTitle,
@@ -112,17 +111,11 @@ pub fn text(lang: Lang, key: Text) -> &'static str {
     use Lang::*;
     use Text::*;
     match (key, lang) {
-        (MenuFullScreen, ZhHans) => "截取全屏",
-        (MenuFullScreen, ZhHant) => "擷取全螢幕",
-        (MenuFullScreen, En) => "Capture Full Screen",
-        (MenuFullScreen, Fi) => "Kaappaa koko näyttö",
-        (MenuFullScreen, Es) => "Capturar pantalla completa",
-
-        (MenuRegion, ZhHans) => "框选截屏",
-        (MenuRegion, ZhHant) => "框選截圖",
-        (MenuRegion, En) => "Capture Area",
-        (MenuRegion, Fi) => "Kaappaa alue",
-        (MenuRegion, Es) => "Capturar área",
+        (MenuRegion, ZhHans) => "截屏",
+        (MenuRegion, ZhHant) => "截圖",
+        (MenuRegion, En) => "Take Screenshot",
+        (MenuRegion, Fi) => "Ota kuvakaappaus",
+        (MenuRegion, Es) => "Hacer captura",
 
         (MenuAbout, ZhHans) | (AboutTitle, ZhHans) => "关于 zrop",
         (MenuAbout, ZhHant) | (AboutTitle, ZhHant) => "關於 zrop",
