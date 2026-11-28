@@ -11,10 +11,6 @@ use macos as platform;
 use image::RgbaImage;
 
 /// One captured monitor.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "geometry is read by region capture (ZROP-3)")
-)]
 pub struct Frame {
     /// Pixels at the monitor's physical resolution.
     pub image: RgbaImage,
