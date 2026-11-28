@@ -1,6 +1,6 @@
 [package]
 name = "zrop"
-version = "0.1.0"
+version = "1.0.0"
 description = "Cross-platform screenshot tool"
 authors = ["koticatlab"]
 edition = "2024"
