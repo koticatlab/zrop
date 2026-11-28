@@ -1,6 +1,6 @@
 // A magnifier beside the cursor while choosing what to capture: the frozen
 // screen's physical pixels around the pointer, enlarged without smoothing,
-// on a pixel grid with the centre pixel marked, and its colour below.
+// on a pixel grid with the centre pixel marked.
 
 export interface Point {
   x: number;
@@ -17,7 +17,6 @@ const OFFSET = 22;
 export class Loupe {
   private readonly box: HTMLDivElement;
   private readonly view: HTMLCanvasElement;
-  private readonly info: HTMLDivElement;
 
   /** `source` is the frozen screen at physical resolution. */
   constructor(private readonly source: HTMLCanvasElement) {
@@ -25,15 +24,11 @@ export class Loupe {
     this.box.id = "loupe";
     this.box.hidden = true;
     this.view = document.createElement("canvas");
-    this.info = document.createElement("div");
-    this.info.className = "loupe-info";
-    this.box.append(this.view, this.info);
+    this.box.append(this.view);
     document.body.append(this.box);
     const dpr = window.devicePixelRatio || 1;
     this.view.width = Math.round(SIZE * dpr);
     this.view.height = Math.round(SIZE * dpr);
-    // The box is exactly as wide as the view, so the text below can never
-    // widen it (and push the crosshair off centre).
     this.box.style.width = `${SIZE}px`;
     this.view.style.width = `${SIZE}px`;
     this.view.style.height = `${SIZE}px`;
@@ -52,7 +47,6 @@ export class Loupe {
     const py = Math.min(this.source.height - 1, Math.max(0, Math.floor(p.y * sy)));
 
     this.draw(px, py);
-    this.info.textContent = this.colourAt(px, py);
     this.box.hidden = false;
     this.place(p);
   }
@@ -90,10 +84,6 @@ export class Loupe {
     ctx.strokeRect(centre + ctx.lineWidth, centre + ctx.lineWidth, cell - 2 * ctx.lineWidth, cell - 2 * ctx.lineWidth);
   }
 
-  private colourAt(px: number, py: number): string {
-    const [r, g, b] = this.source.getContext("2d")!.getImageData(px, py, 1, 1).data;
-    return "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
-  }
 
   /** Below-right of the cursor, flipping to the other side near an edge. */
   private place(p: Point): void {
