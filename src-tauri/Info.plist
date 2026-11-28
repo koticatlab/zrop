@@ -2,6 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- The version people see. tauri.conf.json must hold a three-part semver
+       (1.0.0); releases are named without a zero patch (1.0, then 1.0.1).
+       scripts/release-macos.sh refuses to build if the two disagree. -->
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1.0</string>
   <!-- Shown by macOS when zrop first writes a screenshot to one of these folders. -->
   <key>NSDownloadsFolderUsageDescription</key>
   <string>zrop 需要把截图保存到你选择的「下载」文件夹。</string>

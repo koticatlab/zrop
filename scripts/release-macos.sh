@@ -15,7 +15,8 @@
 #   profile name. Without credentials the .dmg is built and signed but not
 #   notarized, and the script says so.
 #
-# Output: src-tauri/target/release/bundle/dmg/zrop_<version>_<arch>.dmg
+# Output: src-tauri/target/release/bundle/dmg/zrop_<version>_<arch>.dmg, where
+# <version> drops a zero patch (1.0.0 -> 1.0).
 
 set -euo pipefail
 
@@ -34,6 +35,15 @@ fi
 export APPLE_SIGNING_IDENTITY
 step "Signing with: $APPLE_SIGNING_IDENTITY"
 
+# The version people see: tauri.conf.json's semver without a zero patch
+# (1.0.0 -> 1.0, 1.0.1 -> 1.0.1). Info.plist must show the same.
+SEMVER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+VERSION="$(node -p "const [a,b,c]=process.argv[1].split('.'); c==='0' ? a+'.'+b : process.argv[1]" "$SEMVER")"
+PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' src-tauri/Info.plist)"
+[[ "$PLIST_VERSION" == "$VERSION" ]] \
+  || fail "src-tauri/Info.plist shows $PLIST_VERSION but tauri.conf.json is $SEMVER (expected $VERSION)"
+step "Version $VERSION"
+
 # 2. Checks first: never ship something that fails them.
 step "Checks"
 npm run build >/dev/null
@@ -43,11 +53,16 @@ npm run build >/dev/null
 step "Build"
 npm run tauri build -- --bundles app,dmg
 
-VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 BUNDLE="src-tauri/target/release/bundle"
 APP="$BUNDLE/macos/zrop.app"
-DMG="$(ls -t "$BUNDLE"/dmg/zrop_"$VERSION"_*.dmg | head -n 1)"
-[[ -d "$APP" && -f "$DMG" ]] || fail "build output not found"
+BUILT="$(ls -t "$BUNDLE"/dmg/zrop_"$SEMVER"_*.dmg | head -n 1)"
+[[ -d "$APP" && -f "$BUILT" ]] || fail "build output not found"
+# Name the installer with the version people see (zrop_1.0_aarch64.dmg).
+# Renaming does not touch the signature, which covers the contents.
+DMG="${BUILT/zrop_${SEMVER}_/zrop_${VERSION}_}"
+[[ "$BUILT" == "$DMG" ]] || mv -f "$BUILT" "$DMG"
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" == "$VERSION" ]] \
+  || fail "the built app does not show version $VERSION"
 
 step "Verify the app's signature"
 codesign --verify --deep --strict --verbose=2 "$APP"
