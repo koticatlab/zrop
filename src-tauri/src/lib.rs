@@ -86,7 +86,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn capture_fullscreen(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(MENU_CLOSE_DELAY);
-        let result = capture::capture_monitor_at_cursor().and_then(|f| output::deliver(&f.image));
+        let result =
+            capture::capture_monitor_at_cursor().and_then(|f| output::save_and_copy(&f.image));
         report(&app, result);
     });
 }
@@ -100,14 +101,13 @@ fn capture_region(app: AppHandle) {
     });
 }
 
-pub(crate) fn report(app: &AppHandle, result: Result<std::path::PathBuf, String>) {
+/// Tell the user how a capture went. A menu bar app has no window to show
+/// this in, so it goes to the tray tooltip (and the log).
+pub(crate) fn report(app: &AppHandle, result: Result<String, String>) {
     let tooltip = match result {
-        Ok(path) => {
-            println!("zrop: saved {}", path.display());
-            format!(
-                "zrop — 已保存 {}",
-                path.file_name().unwrap_or_default().to_string_lossy()
-            )
+        Ok(message) => {
+            println!("zrop: {message}");
+            format!("zrop — {message}")
         }
         Err(err) => {
             eprintln!("zrop: {err}");

@@ -76,3 +76,48 @@ body.selecting #dim,
 body.selecting #hint {
   display: none;
 }
+
+#toolbar {
+  position: fixed;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgb(30 30 30 / 0.92);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+  cursor: default;
+}
+
+#toolbar[hidden] {
+  display: none;
+}
+
+#toolbar button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#toolbar button:hover,
+#toolbar button:focus-visible {
+  background: rgb(255 255 255 / 0.14);
+  outline: none;
+}
+
+#toolbar svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

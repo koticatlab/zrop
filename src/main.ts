@@ -1,5 +1,8 @@
 // Region selection overlay. Rust captures the monitor, opens this page in a
 // hidden borderless window over it, and serves the frozen frame as raw RGBA.
+//
+// Flow: drag to select -> the selection stays with a toolbar -> 保存 or 复制.
+// Dragging again replaces the selection; Esc cancels.
 import { invoke } from "@tauri-apps/api/core";
 
 interface FrameSize {
@@ -14,8 +17,12 @@ interface Rect {
   height: number;
 }
 
+type Action = "save" | "copy";
+
 /** Selections smaller than this (CSS px) are treated as a stray click. */
 const MIN_SIZE = 3;
+/** Gap between the selection and the toolbar, and from the screen edge. */
+const GAP = 8;
 
 // Custom URI schemes are served as http://<scheme>.localhost on Windows.
 const FRAME_URL = navigator.userAgent.includes("Windows")
@@ -25,10 +32,13 @@ const FRAME_URL = navigator.userAgent.includes("Windows")
 const shot = document.querySelector<HTMLCanvasElement>("#shot")!;
 const selectionEl = document.querySelector<HTMLDivElement>("#selection")!;
 const sizeEl = document.querySelector<HTMLSpanElement>("#size")!;
+const toolbar = document.querySelector<HTMLDivElement>("#toolbar")!;
 
 let frame: FrameSize | null = null;
+/** Where the current drag started; null when not dragging. */
 let anchor: { x: number; y: number } | null = null;
-let current: Rect | null = null;
+/** The finished selection waiting for an action; null when there is none. */
+let selected: Rect | null = null;
 let done = false;
 
 async function paintFrame(): Promise<void> {
@@ -69,29 +79,61 @@ function draw(rect: Rect | null): void {
   sizeEl.textContent = `${Math.round(rect.width * scale)} × ${Math.round(rect.height * scale)}`;
 }
 
-async function finish(rect: Rect): Promise<void> {
+/** Put the toolbar under the selection's right edge, or wherever it fits. */
+function showToolbar(rect: Rect): void {
+  toolbar.hidden = false;
+  const { width, height } = toolbar.getBoundingClientRect();
+  const maxLeft = window.innerWidth - width - GAP;
+  const left = Math.min(Math.max(GAP, rect.x + rect.width - width), maxLeft);
+
+  let top = rect.y + rect.height + GAP; // below
+  if (top + height > window.innerHeight - GAP) top = rect.y - height - GAP; // above
+  if (top < GAP) top = rect.y + rect.height - height - GAP; // inside, bottom edge
+
+  toolbar.style.left = `${left}px`;
+  toolbar.style.top = `${Math.max(GAP, top)}px`;
+}
+
+function clearSelection(): void {
+  anchor = null;
+  selected = null;
+  toolbar.hidden = true;
+  draw(null);
+}
+
+async function finish(action: Action): Promise<void> {
+  if (!selected || done) return;
   done = true;
-  await invoke("region_finish", {
-    selection: { ...rect, viewWidth: window.innerWidth, viewHeight: window.innerHeight },
-  });
+  try {
+    await invoke("region_finish", {
+      selection: { ...selected, viewWidth: window.innerWidth, viewHeight: window.innerHeight },
+      action,
+    });
+  } catch (err) {
+    console.error("zrop overlay:", err);
+    done = false;
+  }
 }
 
 async function cancel(): Promise<void> {
+  if (done) return;
   done = true;
   await invoke("region_cancel");
 }
 
 window.addEventListener("pointerdown", (e) => {
   if (done || e.button !== 0) return;
+  if (toolbar.contains(e.target as Node)) return; // a toolbar click, not a new drag
+  // Dragging again replaces the current selection.
+  selected = null;
+  toolbar.hidden = true;
   anchor = { x: e.clientX, y: e.clientY };
-  current = null;
-  (e.target as Element).setPointerCapture?.(e.pointerId);
+  document.documentElement.setPointerCapture?.(e.pointerId);
 });
 
 window.addEventListener("pointermove", (e) => {
   if (!anchor || done) return;
-  current = rectBetween(anchor, { x: e.clientX, y: e.clientY });
-  draw(current);
+  draw(rectBetween(anchor, { x: e.clientX, y: e.clientY }));
 });
 
 window.addEventListener("pointerup", (e) => {
@@ -99,28 +141,42 @@ window.addEventListener("pointerup", (e) => {
   const rect = rectBetween(anchor, { x: e.clientX, y: e.clientY });
   anchor = null;
   if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) {
-    current = null;
-    draw(null);
+    clearSelection();
     return;
   }
-  void finish(rect);
+  selected = rect;
+  draw(rect);
+  showToolbar(rect);
 });
 
-// Right click clears a selection in progress, or cancels when there is none.
+toolbar.addEventListener("click", (e) => {
+  const button = (e.target as Element).closest<HTMLButtonElement>("button[data-action]");
+  if (button) void finish(button.dataset.action as Action);
+});
+
+// Right click clears the selection, or cancels when there is none.
 window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   if (done) return;
-  if (anchor || current) {
-    anchor = null;
-    current = null;
-    draw(null);
-  } else {
-    void cancel();
-  }
+  if (anchor || selected) clearSelection();
+  else void cancel();
 });
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !done) void cancel();
+  if (done) return;
+  if (e.key === "Escape") {
+    void cancel();
+    return;
+  }
+  if (!selected) return;
+  const command = e.metaKey || e.ctrlKey;
+  if ((command && e.key.toLowerCase() === "c") || e.key === "Enter") {
+    e.preventDefault();
+    void finish("copy");
+  } else if (command && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    void finish("save");
+  }
 });
 
 paintFrame().catch((err) => {

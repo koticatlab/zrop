@@ -1,6 +1,7 @@
 //! Region capture: freeze the monitor under the cursor, let the user drag
 //! a rectangle over the frozen image in a borderless overlay window, then
-//! crop at physical resolution.
+//! crop at physical resolution. The selection stays on screen until the
+//! user picks an action: save to a file or copy to the clipboard.
 //!
 //! The frozen frame is served to the overlay as raw RGBA through the
 //! `zrop://` URI scheme, so a 5K screen is never PNG-encoded just to be
@@ -126,14 +127,36 @@ pub struct Selection {
     pub view_height: f64,
 }
 
+/// What to do with the selected area.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    /// Save a PNG to ~/Pictures/zrop/.
+    Save,
+    /// Put the image on the clipboard only.
+    Copy,
+}
+
 #[tauri::command]
-pub fn region_finish(app: AppHandle, selection: Selection) -> Result<(), String> {
+pub fn region_finish(app: AppHandle, selection: Selection, action: Action) -> Result<(), String> {
+    // Validate before closing the overlay, so a bad selection leaves the
+    // user where they were instead of silently dropping the capture.
+    let rect = {
+        let state = app.state::<Pending>();
+        let guard = state.0.lock().unwrap();
+        let frame = guard.as_ref().ok_or("no region capture in progress")?;
+        to_pixels(&selection, frame.image.width(), frame.image.height()).ok_or("empty selection")?
+    };
     let frame = dismiss(&app).ok_or("no region capture in progress")?;
-    let (x, y, w, h) = to_pixels(&selection, frame.image.width(), frame.image.height())
-        .ok_or("empty selection")?;
+    let (x, y, w, h) = rect;
     std::thread::spawn(move || {
         let cropped = image::imageops::crop_imm(&frame.image, x, y, w, h).to_image();
-        crate::report(&app, crate::output::deliver(&cropped));
+        let result = match action {
+            Action::Save => crate::output::save(&cropped)
+                .map(|path| format!("已保存 {}", crate::output::file_name(&path))),
+            Action::Copy => crate::output::copy(&cropped).map(|()| "已复制到剪贴板".to_string()),
+        };
+        crate::report(&app, result);
     });
     Ok(())
 }

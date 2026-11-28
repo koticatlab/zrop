@@ -13,6 +13,14 @@
     <canvas id="shot"></canvas>
     <div id="dim"></div>
     <div id="selection" hidden><span id="size"></span></div>
-    <div id="hint">拖拽选择区域 · 松开即截取 · Esc 取消</div>
+    <div id="toolbar" role="toolbar" aria-label="截图操作" hidden>
+      <button type="button" data-action="save" title="保存到「图片/zrop」(⌘S)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" /></svg>保存
+      </button>
+      <button type="button" data-action="copy" title="复制到剪贴板 (⌘C / Enter)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>复制
+      </button>
+    </div>
+    <div id="hint">拖拽选择区域 · Esc 取消</div>
   </body>
 </html>
