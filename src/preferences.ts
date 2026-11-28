@@ -6,6 +6,8 @@ interface Prefs {
   /** Accelerators in effect, e.g. "super+Digit1"; "" for none. */
   regionShortcut: string;
   screenShortcut: string;
+  /** The folder chosen for saving (with ~ for home); null uses the last. */
+  saveDir: string | null;
 }
 
 type Action = "region" | "screen";
@@ -72,7 +74,7 @@ function acceleratorOf(e: KeyboardEvent): string | null {
 }
 
 const message = document.querySelector<HTMLParagraphElement>("#shortcut-message")!;
-let prefs: Prefs = { regionShortcut: "", screenShortcut: "" };
+let prefs: Prefs = { regionShortcut: "", screenShortcut: "", saveDir: null };
 /** The row being recorded into, if any. */
 let recording: HTMLElement | null = null;
 /** The message on show, kept so it can be re-translated. */
@@ -82,7 +84,18 @@ function shortcutOf(action: Action): string {
   return action === "region" ? prefs.regionShortcut : prefs.screenShortcut;
 }
 
+const saveDirEl = document.querySelector<HTMLSpanElement>("#save-dir")!;
+const resetSaveDir = document.querySelector<HTMLButtonElement>("#reset-save-dir")!;
+
+function renderSaveDir(): void {
+  // The "\u200e" keeps a path's leading "~/" in place under direction: rtl.
+  saveDirEl.textContent = prefs.saveDir ? `\u200e${prefs.saveDir}` : t("prefs.saveLast");
+  saveDirEl.title = prefs.saveDir ?? "";
+  resetSaveDir.disabled = !prefs.saveDir;
+}
+
 function render(): void {
+  renderSaveDir();
   for (const row of document.querySelectorAll<HTMLElement>(".row[data-action]")) {
     const action = row.dataset.action as Action;
     const recorder = row.querySelector<HTMLButtonElement>(".recorder")!;
@@ -146,6 +159,18 @@ document.addEventListener("click", (e) => {
   const row = target.closest<HTMLElement>(".row[data-action]");
   if (target.closest(".recorder") && row) {
     void startRecording(row);
+  } else if (target.closest("#choose-save-dir")) {
+    void stopRecording()
+      .then(() => invoke<Prefs>("prefs_choose_save_dir"))
+      .then((next) => {
+        prefs = next;
+        render();
+      });
+  } else if (target.closest("#reset-save-dir")) {
+    void invoke<Prefs>("prefs_reset_save_dir").then((next) => {
+      prefs = next;
+      render();
+    });
   } else if (target.closest(".clear") && row) {
     void stopRecording().then(() => save(row.dataset.action as Action, ""));
   } else {

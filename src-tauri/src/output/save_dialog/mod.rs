@@ -31,7 +31,7 @@ pub fn save_as(
     screen: Bounds,
 ) -> Result<Option<PathBuf>, SaveError> {
     let mut prefs = settings::load(app);
-    let start_dir = starting_dir(prefs.last_save_dir.as_deref());
+    let start_dir = starting_dir(prefs.save_dir.as_deref(), prefs.last_save_dir.as_deref());
     let file_name = format!("zrop-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S"));
 
     let Some(chosen) = ask(app, start_dir, file_name, screen) else {
@@ -94,11 +94,37 @@ fn ask(
     dialog.blocking_save_file()?.into_path().ok()
 }
 
-/// The folder used last time if it still exists, else Downloads.
-fn starting_dir(last: Option<&Path>) -> Option<PathBuf> {
-    last.filter(|dir| dir.is_dir())
+/// Where the save panel opens: the folder chosen in Preferences, else the
+/// one used last time, else Downloads (skipping any that no longer exist).
+fn starting_dir(chosen: Option<&Path>, last: Option<&Path>) -> Option<PathBuf> {
+    chosen
+        .filter(|dir| dir.is_dir())
+        .or(last.filter(|dir| dir.is_dir()))
         .map(Path::to_path_buf)
         .or_else(dirs::download_dir)
+}
+
+/// Let the user pick a folder (for Preferences). Blocks until the panel
+/// closes, so call it off the main thread.
+pub fn choose_folder(app: &AppHandle, start: Option<PathBuf>) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::choose_folder(app, start)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let lang = crate::i18n::current(app);
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title(crate::i18n::text(lang, crate::i18n::Text::ChooseSaveFolder))
+            .set_can_create_directories(true);
+        if let Some(dir) = start {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.blocking_pick_folder()?.into_path().ok()
+    }
 }
 
 fn with_png_extension(path: PathBuf) -> PathBuf {
@@ -119,14 +145,25 @@ mod tests {
     #[test]
     fn starts_in_last_folder_while_it_exists() {
         let existing = std::env::temp_dir();
-        assert_eq!(starting_dir(Some(&existing)), Some(existing));
+        assert_eq!(starting_dir(None, Some(&existing)), Some(existing));
     }
 
     #[test]
-    fn falls_back_to_downloads() {
+    fn a_chosen_folder_wins_over_the_last_one() {
+        let chosen = std::env::temp_dir();
+        let last = std::env::current_dir().unwrap();
+        assert_eq!(starting_dir(Some(&chosen), Some(&last)), Some(chosen));
+    }
+
+    #[test]
+    fn missing_folders_fall_back() {
         let gone = Path::new("/definitely/not/here/zrop");
-        assert_eq!(starting_dir(Some(gone)), dirs::download_dir());
-        assert_eq!(starting_dir(None), dirs::download_dir());
+        let last = std::env::temp_dir();
+        // A chosen folder that was deleted: the last folder instead.
+        assert_eq!(starting_dir(Some(gone), Some(&last)), Some(last));
+        // Neither exists: Downloads.
+        assert_eq!(starting_dir(Some(gone), Some(gone)), dirs::download_dir());
+        assert_eq!(starting_dir(None, None), dirs::download_dir());
     }
 
     #[test]

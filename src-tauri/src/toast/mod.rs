@@ -41,19 +41,14 @@ pub enum Notice {
 
 impl Notice {
     pub fn saved(path: PathBuf) -> Self {
-        let dir = path.parent().map(display_path).unwrap_or_default();
+        let dir = path
+            .parent()
+            .map(crate::output::display_path)
+            .unwrap_or_default();
         Notice::Saved {
             path: path.to_string_lossy().into_owned(),
             dir,
         }
-    }
-}
-
-/// Show `~` for the home folder, like Finder and the shell do.
-fn display_path(path: &std::path::Path) -> String {
-    match dirs::home_dir().and_then(|home| path.strip_prefix(home).ok().map(|p| p.to_owned())) {
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
     }
 }
 
@@ -195,7 +190,10 @@ pub fn toast_open_privacy(window: WebviewWindow) -> Result<(), String> {
 impl Notice {
     pub fn no_permission(path: &std::path::Path) -> Self {
         Notice::NoPermission {
-            dir: path.parent().map(display_path).unwrap_or_default(),
+            dir: path
+                .parent()
+                .map(crate::output::display_path)
+                .unwrap_or_default(),
         }
     }
 }
