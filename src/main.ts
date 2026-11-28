@@ -20,13 +20,14 @@ import {
   WIDTHS,
   constrain,
   drawShape,
+  hitTest,
   isTiny,
   loadStyle,
   saveStyle,
   LINE_HEIGHT,
   fontSize,
-  textBounds,
   textFont,
+  translate,
   type Point,
   type Shape,
   type StrokeShape,
@@ -89,6 +90,19 @@ let style = loadStyle();
 const shapes: Shape[] = [];
 /** The shape being drawn right now. */
 let draft: StrokeShape | null = null;
+/** Earlier versions of `shapes`, newest last, for undo. */
+const history: Shape[][] = [];
+/** An annotation being dragged to a new place. */
+let moving: {
+  index: number;
+  start: Point;
+  original: Shape;
+  /** `shapes` before the move, recorded for undo once it really moves. */
+  before: Shape[];
+  moved: boolean;
+} | null = null;
+/** Pointer travel (CSS px) before a press on an annotation becomes a drag. */
+const DRAG_THRESHOLD = 3;
 /** The text being typed; null when not typing. */
 let editing: {
   at: Point;
@@ -224,7 +238,7 @@ function renderMarks(): void {
   });
   if (draft) drawShape(ctx, draft);
   ctx.restore();
-  undoButton.disabled = shapes.length === 0;
+  undoButton.disabled = history.length === 0;
 }
 
 function setTool(next: Tool | null): void {
@@ -301,10 +315,27 @@ function lock(): void {
   void invoke("region_lock");
 }
 
+/** Remember the annotations as they are now, before changing them. */
+function checkpoint(snapshot: Shape[] = shapes): void {
+  history.push(structuredClone(snapshot));
+}
+
+/** Go back one step: an added, moved, edited or deleted annotation. */
 function undo(): void {
   commitText();
-  shapes.pop();
+  const previous = history.pop();
+  if (!previous) return;
+  shapes.splice(0, shapes.length, ...previous);
   renderMarks();
+}
+
+/** The topmost annotation under `p`, if any. */
+function shapeAt(p: Point): number | null {
+  const ctx = marks.getContext("2d")!;
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    if (hitTest(ctx, shapes[i], p)) return i;
+  }
+  return null;
 }
 
 // ---- Text
@@ -357,14 +388,8 @@ function styleField(field: HTMLTextAreaElement, s: Style): void {
 /** The topmost text annotation under `p`, if any. */
 function textAt(p: Point): number | null {
   const ctx = marks.getContext("2d")!;
-  const pad = 4;
   for (let i = shapes.length - 1; i >= 0; i--) {
-    const shape = shapes[i];
-    if (shape.tool !== "text") continue;
-    const b = textBounds(ctx, shape);
-    if (p.x >= b.x - pad && p.x <= b.x + b.width + pad && p.y >= b.y - pad && p.y <= b.y + b.height + pad) {
-      return i;
-    }
+    if (shapes[i].tool === "text" && hitTest(ctx, shapes[i], p)) return i;
   }
   return null;
 }
@@ -393,11 +418,17 @@ function commitText(): void {
   field.remove();
   const shape: TextShape = { tool: "text", style: textStyle, at, text };
   if (index === null) {
-    if (text) shapes.push(shape);
-  } else if (text) {
-    shapes[index] = shape;
+    if (text) {
+      checkpoint();
+      shapes.push(shape);
+    }
   } else {
-    shapes.splice(index, 1);
+    const old = shapes[index] as TextShape;
+    const changed =
+      text !== old.text || textStyle.color !== old.style.color || textStyle.width !== old.style.width;
+    if (changed) checkpoint();
+    if (!text) shapes.splice(index, 1);
+    else if (changed) shapes[index] = shape;
   }
   showStyle(style);
   renderMarks();
@@ -514,14 +545,24 @@ window.addEventListener("pointerdown", (e) => {
     return;
   }
 
+  // Pressing on an existing annotation picks it up to move it (with any
+  // tool, or none). A text tool click without dragging edits the text.
+  if (selected && inside(selected, p)) {
+    const hit = shapeAt(p);
+    if (hit !== null) {
+      e.preventDefault();
+      moving = { index: hit, start: p, original: shapes[hit], before: structuredClone(shapes), moved: false };
+      document.documentElement.setPointerCapture?.(e.pointerId);
+      return;
+    }
+  }
+
   // Drawing an annotation inside the selection.
   if (selected && tool) {
     if (!inside(selected, p)) return; // with a tool active, outside clicks do nothing
     if (tool === "text") {
       e.preventDefault(); // keep focus for the text field
-      const hit = textAt(p);
-      if (hit === null) startText(p);
-      else startText((shapes[hit] as TextShape).at, hit);
+      startText(p);
       return;
     }
     lock();
@@ -562,6 +603,21 @@ void thisWindow.listen("region-select-screen", () => {
 
 window.addEventListener("pointermove", (e) => {
   if (done) return;
+  if (moving) {
+    const p = pointOf(e);
+    const dx = p.x - moving.start.x;
+    const dy = p.y - moving.start.y;
+    if (!moving.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+    if (!moving.moved) lock();
+    moving.moved = true;
+    shapes[moving.index] = translate(moving.original, dx, dy);
+    renderMarks();
+    return;
+  }
+  // Show that an annotation under the pointer can be moved.
+  if (selected && !anchor && !draft && !editing) {
+    document.body.classList.toggle("over-shape", shapeAt(pointOf(e)) !== null);
+  }
   if (draft) {
     const p = pointOf(e);
     draft.to = e.shiftKey ? constrain(draft.tool, draft.from, p) : p;
@@ -580,8 +636,19 @@ window.addEventListener("pointermove", (e) => {
 
 window.addEventListener("pointerup", (e) => {
   if (done || e.button !== 0) return;
+  if (moving) {
+    const { index, moved, before, original } = moving;
+    moving = null;
+    if (moved) checkpoint(before);
+    // A text tool click on a text, without dragging, edits it.
+    else if (tool === "text" && original.tool === "text") startText(original.at, index);
+    return;
+  }
   if (draft) {
-    if (!isTiny(draft)) shapes.push(draft);
+    if (!isTiny(draft)) {
+      checkpoint();
+      shapes.push(draft);
+    }
     draft = null;
     renderMarks();
     return;
