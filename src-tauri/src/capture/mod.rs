@@ -41,16 +41,28 @@ pub fn cursor_position() -> (i32, i32) {
 /// Capture every monitor at once, for selecting a region on any of them.
 /// Returns the frames and the index of the one under the cursor.
 pub fn capture_all_monitors() -> Result<(Vec<Frame>, usize), String> {
-    let monitors = xcap::Monitor::all().map_err(|e| format!("no monitor found: {e}"))?;
-    if monitors.is_empty() {
+    let count = xcap::Monitor::all()
+        .map_err(|e| format!("no monitor found: {e}"))?
+        .len();
+    if count == 0 {
         return Err("no monitor found".into());
     }
 
-    // Capture in parallel: each 5K monitor takes a noticeable moment.
+    // Capture in parallel: each 5K monitor takes a noticeable moment. Each
+    // thread looks up its own monitor, because xcap's monitor handle cannot
+    // be shared across threads on Windows (it wraps a raw HMONITOR).
     let frames: Vec<Result<Frame, String>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = monitors
-            .iter()
-            .map(|monitor| scope.spawn(move || frame_of(monitor)))
+        let handles: Vec<_> = (0..count)
+            .map(|index| {
+                scope.spawn(move || {
+                    let monitor = xcap::Monitor::all()
+                        .map_err(|e| format!("no monitor found: {e}"))?
+                        .into_iter()
+                        .nth(index)
+                        .ok_or("the monitors changed during capture")?;
+                    frame_of(&monitor)
+                })
+            })
             .collect();
         handles
             .into_iter()

@@ -99,6 +99,9 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
 
     #[cfg(target_os = "macos")]
     macos::float(&window)?;
+    // Elsewhere always-on-top is enough; the window shows on `toast_ready`.
+    #[cfg(not(target_os = "macos"))]
+    drop(window);
     Ok(())
 }
 
