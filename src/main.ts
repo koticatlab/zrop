@@ -22,12 +22,14 @@ import {
   drawShape,
   hitTest,
   isTiny,
+  PEN_MIN_STEP,
   loadStyle,
   saveStyle,
   LINE_HEIGHT,
   fontSize,
   textFont,
   translate,
+  type PenShape,
   type Point,
   type Shape,
   type StrokeShape,
@@ -60,7 +62,14 @@ const MIN_SIZE = 3;
 /** Gap between the selection and the toolbar, and from the screen edge. */
 const GAP = 8;
 /** Single-key shortcuts for the annotation tools. */
-const TOOL_KEYS: Record<string, Tool> = { r: "rect", e: "ellipse", l: "line", a: "arrow", t: "text" };
+const TOOL_KEYS: Record<string, Tool> = {
+  l: "line",
+  a: "arrow",
+  r: "rect",
+  e: "ellipse",
+  t: "text",
+  p: "pen",
+};
 
 // Custom URI schemes are served as http://<scheme>.localhost on Windows.
 const FRAME_BASE = navigator.userAgent.includes("Windows")
@@ -89,7 +98,7 @@ let tool: Tool | null = null;
 let style = loadStyle();
 const shapes: Shape[] = [];
 /** The shape being drawn right now. */
-let draft: StrokeShape | null = null;
+let draft: StrokeShape | PenShape | null = null;
 /** Earlier versions of `shapes`, newest last, for undo. */
 const history: Shape[][] = [];
 /** An annotation being dragged to a new place. */
@@ -566,7 +575,10 @@ window.addEventListener("pointerdown", (e) => {
       return;
     }
     lock();
-    draft = { tool, style: { ...style }, from: p, to: p };
+    draft =
+      tool === "pen"
+        ? { tool, style: { ...style }, points: [p] }
+        : { tool, style: { ...style }, from: p, to: p };
     document.documentElement.setPointerCapture?.(e.pointerId);
     return;
   }
@@ -620,7 +632,13 @@ window.addEventListener("pointermove", (e) => {
   }
   if (draft) {
     const p = pointOf(e);
-    draft.to = e.shiftKey ? constrain(draft.tool, draft.from, p) : p;
+    if (draft.tool === "pen") {
+      const last = draft.points[draft.points.length - 1];
+      if (Math.hypot(p.x - last.x, p.y - last.y) < PEN_MIN_STEP) return;
+      draft.points.push(p);
+    } else {
+      draft.to = e.shiftKey ? constrain(draft.tool, draft.from, p) : p;
+    }
     renderMarks();
     return;
   }
@@ -645,7 +663,8 @@ window.addEventListener("pointerup", (e) => {
     return;
   }
   if (draft) {
-    if (!isTiny(draft)) {
+    // A freehand click is a dot, so it is always kept.
+    if (draft.tool === "pen" || !isTiny(draft)) {
       checkpoint();
       shapes.push(draft);
     }

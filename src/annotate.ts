@@ -11,7 +11,7 @@ export interface Point {
 
 /** Tools drawn by dragging from one point to another. */
 export type StrokeTool = "line" | "arrow" | "rect" | "ellipse";
-export type Tool = StrokeTool | "text";
+export type Tool = StrokeTool | "pen" | "text";
 
 export interface Style {
   color: string;
@@ -35,7 +35,14 @@ export interface TextShape {
   text: string;
 }
 
-export type Shape = StrokeShape | TextShape;
+/** A freehand stroke through the points the pointer passed. */
+export interface PenShape {
+  tool: "pen";
+  style: Style;
+  points: Point[];
+}
+
+export type Shape = StrokeShape | PenShape | TextShape;
 
 /** Text size follows the stroke width: 20, 28 and 36 px for thin, medium
  *  and thick. */
@@ -110,6 +117,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape): void {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   switch (shape.tool) {
+    case "pen":
+      drawPen(ctx, shape.points, shape.style.width);
+      break;
     case "text": {
       ctx.font = textFont(shape.style);
       ctx.textBaseline = "top";
@@ -202,6 +212,12 @@ const GRAB_TOLERANCE = 5;
 /** Whether `p` grabs `shape`: on a line, arrow, box or ellipse outline
  *  (not inside a box, so you can still draw there), or within a text. */
 export function hitTest(ctx: CanvasRenderingContext2D, shape: Shape, p: Point): boolean {
+  if (shape.tool === "pen") {
+    const tolerance = shape.style.width / 2 + GRAB_TOLERANCE;
+    const pts = shape.points;
+    if (pts.length === 1) return Math.hypot(p.x - pts[0].x, p.y - pts[0].y) <= tolerance;
+    return pts.some((a, i) => i > 0 && distanceToSegment(p, pts[i - 1], a) <= tolerance);
+  }
   if (shape.tool === "text") {
     const b = textBounds(ctx, shape);
     const pad = 4;
@@ -249,5 +265,30 @@ function distanceToSegment(p: Point, a: Point, b: Point): number {
 export function translate<S extends Shape>(shape: S, dx: number, dy: number): S {
   const move = (q: Point): Point => ({ x: q.x + dx, y: q.y + dy });
   if (shape.tool === "text") return { ...shape, at: move(shape.at) };
+  if (shape.tool === "pen") return { ...shape, points: shape.points.map(move) };
   return { ...shape, from: move(shape.from), to: move(shape.to) };
+}
+
+/** Pointer travel (CSS px) before a freehand stroke records another point. */
+export const PEN_MIN_STEP = 1.5;
+
+/** A smooth freehand line: quadratic curves through the midpoints between
+ *  the recorded points, so it has no corners. A single point is a dot. */
+function drawPen(ctx: CanvasRenderingContext2D, points: Point[], width: number): void {
+  if (points.length === 0) return;
+  if (points.length === 1) {
+    ctx.beginPath();
+    ctx.arc(points[0].x, points[0].y, width / 2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length - 1; i++) {
+    const mid = { x: (points[i].x + points[i + 1].x) / 2, y: (points[i].y + points[i + 1].y) / 2 };
+    ctx.quadraticCurveTo(points[i].x, points[i].y, mid.x, mid.y);
+  }
+  const last = points[points.length - 1];
+  ctx.lineTo(last.x, last.y);
+  ctx.stroke();
 }
