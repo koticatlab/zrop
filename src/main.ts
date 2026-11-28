@@ -23,8 +23,12 @@ import {
   isTiny,
   loadStyle,
   saveStyle,
+  LINE_HEIGHT,
+  fontSize,
+  textFont,
   type Point,
   type Shape,
+  type StrokeShape,
   type Tool,
 } from "./annotate";
 
@@ -52,7 +56,7 @@ const MIN_SIZE = 3;
 /** Gap between the selection and the toolbar, and from the screen edge. */
 const GAP = 8;
 /** Single-key shortcuts for the annotation tools. */
-const TOOL_KEYS: Record<string, Tool> = { r: "rect", e: "ellipse", l: "line", a: "arrow" };
+const TOOL_KEYS: Record<string, Tool> = { r: "rect", e: "ellipse", l: "line", a: "arrow", t: "text" };
 
 // Custom URI schemes are served as http://<scheme>.localhost on Windows.
 const FRAME_BASE = navigator.userAgent.includes("Windows")
@@ -81,7 +85,9 @@ let tool: Tool | null = null;
 let style = loadStyle();
 const shapes: Shape[] = [];
 /** The shape being drawn right now. */
-let draft: Shape | null = null;
+let draft: StrokeShape | null = null;
+/** The text being typed, and where it goes; null when not typing. */
+let editing: { at: Point; field: HTMLTextAreaElement } | null = null;
 /** Whether Rust has pinned the selection to this overlay. */
 let locked = false;
 
@@ -210,11 +216,14 @@ function renderMarks(): void {
 }
 
 function setTool(next: Tool | null): void {
+  commitText();
+  closeMenus();
   tool = next;
   for (const button of toolbar.querySelectorAll<HTMLButtonElement>("[data-tool]")) {
     button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
   }
   document.body.classList.toggle("annotating", tool !== null);
+  document.body.classList.toggle("text-tool", tool === "text");
 }
 
 function setStyle(next: Partial<typeof style>): void {
@@ -228,9 +237,8 @@ function setStyle(next: Partial<typeof style>): void {
   }
   // The dropdown buttons show the current choice.
   toolbar.querySelector<HTMLSpanElement>(".current-color")!.style.background = style.color;
-  const sample = toolbar.querySelector<HTMLSpanElement>(".current-width span")!;
-  sample.style.height = `${style.width}px`;
-  sample.style.background = style.color;
+  // The width sample stays white: it shows thickness, not colour.
+  toolbar.querySelector<HTMLSpanElement>(".current-width span")!.style.height = `${style.width}px`;
 }
 
 // ---- Dropdowns (colour, width)
@@ -267,6 +275,72 @@ function lock(): void {
 function undo(): void {
   shapes.pop();
   renderMarks();
+}
+
+// ---- Text
+
+/** Start typing at `at`, in the current colour and size. */
+function startText(at: Point): void {
+  commitText();
+  lock();
+  const field = document.createElement("textarea");
+  field.className = "text-editor";
+  field.rows = 1;
+  field.spellcheck = false;
+  const size = fontSize(style.width);
+  Object.assign(field.style, {
+    left: `${at.x}px`,
+    top: `${at.y}px`,
+    font: textFont(style),
+    lineHeight: String(LINE_HEIGHT),
+    color: style.color,
+    minHeight: `${size * LINE_HEIGHT}px`,
+  });
+  field.addEventListener("input", () => fitText(field));
+  field.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // typing must not trigger the overlay's shortcuts
+    if (e.key === "Escape") {
+      e.preventDefault();
+      discardText();
+    } else if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      commitText();
+    }
+  });
+  document.body.append(field);
+  editing = { at, field };
+  fitText(field);
+  field.focus();
+}
+
+/** Grow the field with its text, so what you type is laid out like the
+ *  final annotation. */
+function fitText(field: HTMLTextAreaElement): void {
+  const ctx = marks.getContext("2d")!;
+  ctx.save();
+  ctx.font = field.style.font;
+  const widest = Math.max(...field.value.split("\n").map((l) => ctx.measureText(l || " ").width));
+  ctx.restore();
+  field.style.width = `${Math.ceil(widest) + 8}px`;
+  field.style.height = "auto";
+  field.style.height = `${field.scrollHeight}px`;
+}
+
+/** Turn the typed text into an annotation (empty text is dropped). */
+function commitText(): void {
+  if (!editing) return;
+  const { at, field } = editing;
+  editing = null;
+  const text = field.value.replace(/\s+$/, "");
+  field.remove();
+  if (text) shapes.push({ tool: "text", style: { ...style }, at, text });
+  renderMarks();
+}
+
+function discardText(): void {
+  if (!editing) return;
+  editing.field.remove();
+  editing = null;
 }
 
 function buildStylePickers(): void {
@@ -333,6 +407,7 @@ function selectionPayload(rect: Rect) {
 
 async function finish(action: Action): Promise<void> {
   if (!selected || done) return;
+  commitText(); // keep text that is still being typed
   done = true;
   try {
     await uploadLayer(selected);
@@ -364,10 +439,20 @@ window.addEventListener("pointerdown", (e) => {
     return;
   }
   const p = pointOf(e);
+  if (editing && e.target === editing.field) return; // clicking inside the text being typed
 
   // Drawing an annotation inside the selection.
   if (selected && tool) {
+    if (editing) {
+      commitText(); // a click elsewhere finishes the text being typed
+      return;
+    }
     if (!inside(selected, p)) return; // with a tool active, outside clicks do nothing
+    if (tool === "text") {
+      e.preventDefault(); // keep focus for the new text field
+      startText(p);
+      return;
+    }
     lock();
     draft = { tool, style: { ...style }, from: p, to: p };
     document.documentElement.setPointerCapture?.(e.pointerId);
@@ -450,7 +535,9 @@ toolbar.addEventListener("click", (e) => {
     toggleMenu(button);
     return;
   }
-  if (button.dataset.color || button.dataset.width) closeMenus();
+  // Any other toolbar button (a choice in a menu, another tool, undo, save,
+  // copy) closes the open dropdowns.
+  closeMenus();
   if (button.dataset.action) void finish(button.dataset.action as Action);
   else if (button.dataset.tool) {
     const next = button.dataset.tool as Tool;

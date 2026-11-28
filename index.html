@@ -16,31 +16,34 @@
     <canvas id="marks"></canvas>
     <div id="toolbar" role="toolbar" aria-label="截图操作" hidden>
       <div class="group" id="tools" aria-label="标注工具">
-        <button type="button" data-tool="rect" title="矩形框（R，按住 Shift 画正方形）" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1" /></svg>
-        </button>
-        <button type="button" data-tool="ellipse" title="椭圆圈（E，按住 Shift 画正圆）" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="8" ry="6" /></svg>
-        </button>
         <button type="button" data-tool="line" title="线条（L，按住 Shift 锁定 45°）" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5" /></svg>
         </button>
         <button type="button" data-tool="arrow" title="箭头（A，按住 Shift 锁定 45°）" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6" /><path d="M10 5h9v9" /></svg>
         </button>
+        <button type="button" data-tool="rect" title="矩形框（R，按住 Shift 画正方形）" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1" /></svg>
+        </button>
+        <button type="button" data-tool="ellipse" title="椭圆圈（E，按住 Shift 画正圆）" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="8" ry="6" /></svg>
+        </button>
+        <button type="button" data-tool="text" title="文字（T，回车完成，Shift+回车换行）" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2" /><path d="M12 4v16" /><path d="M9 20h6" /></svg>
+        </button>
       </div>
       <span class="sep"></span>
-      <div class="dropdown">
-        <button type="button" class="dd-toggle" data-dropdown="colors" title="颜色" aria-haspopup="true" aria-expanded="false">
-          <span class="current-color"></span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
-        </button>
-        <div class="dd-menu" id="colors" aria-label="颜色" hidden></div>
-      </div>
       <div class="dropdown">
         <button type="button" class="dd-toggle" data-dropdown="widths" title="粗细" aria-haspopup="true" aria-expanded="false">
           <span class="current-width"><span></span></span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
         </button>
         <div class="dd-menu dd-list" id="widths" aria-label="粗细" hidden></div>
+      </div>
+      <div class="dropdown">
+        <button type="button" class="dd-toggle" data-dropdown="colors" title="颜色" aria-haspopup="true" aria-expanded="false">
+          <span class="current-color"></span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+        </button>
+        <div class="dd-menu" id="colors" aria-label="颜色" hidden></div>
       </div>
       <span class="sep"></span>
       <button type="button" data-command="undo" title="撤销（⌘Z）">
