@@ -36,7 +36,7 @@ The tray icon is `src-tauri/icons/tray-template.png`: the approved 36 × 36 px t
 
 Run `npm run build`, and in `src-tauri/` run `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test`. Fix any warnings before opening the PR.
 
-CI (`.github/workflows/build.yml`) runs the same checks natively on macOS, Windows and Linux, with clippy warnings treated as errors. Code that only builds on macOS fails there.
+CI (`.github/workflows/build.yml`) runs the same checks on macOS only, with clippy warnings treated as errors. Windows and Linux jobs are off until those platforms can be checked by hand; keep the per-OS code compiling anyway (`#[cfg]` guards, no unused items on other targets), so they can be switched back on.
 
 ## Pull requests
 
