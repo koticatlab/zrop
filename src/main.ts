@@ -106,8 +106,15 @@ const shapes: Shape[] = [];
 let draft: StrokeShape | PenShape | null = null;
 /** The annotation clicked last; Backspace deletes it. */
 let picked: number | null = null;
-/** Earlier versions of `shapes`, newest last, for undo. */
+/** Earlier versions of `shapes`, newest last, for undo.
+ *
+ *  Versions are shallow copies of the array: they share the shape objects,
+ *  which are frozen once committed (see `settle`) and never changed in
+ *  place, since every edit builds a new shape. A version therefore costs
+ *  one reference per shape, not a copy of every point, and the history is
+ *  capped at MAX_HISTORY versions. */
 const history: Shape[][] = [];
+const MAX_HISTORY = 100;
 /** Versions undone, newest last, for redo. Cleared by any new change. */
 const future: Shape[][] = [];
 /** An annotation being dragged to a new place. */
@@ -342,9 +349,26 @@ function lock(): void {
   void invoke("region_lock");
 }
 
+/** Freeze a shape as it enters `shapes`: undo history shares shape objects
+ *  between versions, so a committed shape must never change in place. */
+function settle<S extends Shape>(shape: S): S {
+  Object.freeze(shape.style);
+  if (shape.tool === "pen") {
+    shape.points.forEach((p) => Object.freeze(p));
+    Object.freeze(shape.points);
+  } else if (shape.tool === "text") {
+    Object.freeze(shape.at);
+  } else {
+    Object.freeze(shape.from);
+    Object.freeze(shape.to);
+  }
+  return Object.freeze(shape);
+}
+
 /** Remember the annotations as they are now, before changing them. */
-function checkpoint(snapshot: Shape[] = shapes): void {
-  history.push(structuredClone(snapshot));
+function checkpoint(snapshot: Shape[] = shapes.slice()): void {
+  history.push(snapshot);
+  if (history.length > MAX_HISTORY) history.shift(); // drop the oldest step
   future.length = 0; // a new change ends the redo trail
 }
 
@@ -380,7 +404,7 @@ function undo(): void {
   picked = null;
   const previous = history.pop();
   if (!previous) return;
-  future.push(structuredClone(shapes));
+  future.push(shapes.slice());
   shapes.splice(0, shapes.length, ...previous);
   renderMarks();
 }
@@ -391,7 +415,7 @@ function redo(): void {
   picked = null;
   const next = future.pop();
   if (!next) return;
-  history.push(structuredClone(shapes));
+  history.push(shapes.slice());
   shapes.splice(0, shapes.length, ...next);
   renderMarks();
 }
@@ -509,7 +533,7 @@ function commitText(): void {
   if (index === null) {
     if (text) {
       checkpoint();
-      shapes.push(shape);
+      shapes.push(settle(shape));
     }
   } else {
     const old = shapes[index] as TextShape;
@@ -520,7 +544,7 @@ function commitText(): void {
       shapes.splice(index, 1);
       picked = null;
     }
-    else if (changed) shapes[index] = shape;
+    else if (changed) shapes[index] = settle(shape);
   }
   showStyle(style);
   renderMarks();
@@ -643,7 +667,7 @@ window.addEventListener("pointerdown", (e) => {
     const hit = shapeAt(p);
     if (hit !== null) {
       e.preventDefault();
-      moving = { index: hit, start: p, original: shapes[hit], before: structuredClone(shapes), moved: false };
+      moving = { index: hit, start: p, original: shapes[hit], before: shapes.slice(), moved: false };
       picked = hit;
       renderMarks();
       document.documentElement.setPointerCapture?.(e.pointerId);
@@ -712,7 +736,7 @@ window.addEventListener("pointermove", (e) => {
     if (!moving.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
     if (!moving.moved) lock();
     moving.moved = true;
-    shapes[moving.index] = translate(moving.original, dx, dy);
+    shapes[moving.index] = settle(translate(moving.original, dx, dy));
     renderMarks();
     return;
   }
@@ -756,7 +780,7 @@ window.addEventListener("pointerup", (e) => {
     // A freehand click is a dot, so it is always kept.
     if (draft.tool === "pen" || !isTiny(draft)) {
       checkpoint();
-      shapes.push(draft);
+      shapes.push(settle(draft));
     }
     draft = null;
     renderMarks();
