@@ -313,3 +313,8 @@ body.annotating.text-tool {
 body.selecting.over-shape {
   cursor: move;
 }
+
+/* Hovering a screen's menu bar: just the frame, no size label. */
+#selection.bare #size {
+  display: none;
+}
