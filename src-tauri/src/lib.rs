@@ -45,6 +45,8 @@ pub fn run() {
             region::region_finish,
             region::region_cancel,
             prefs::prefs_get,
+            prefs::prefs_set_shortcut,
+            prefs::prefs_pause_shortcuts,
             toast::toast_content,
             toast::toast_ready,
             toast::toast_close,
@@ -56,8 +58,9 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            build_tray(app.handle())?;
+            // Shortcuts first: the tray menu shows them.
             shortcut::install(app.handle())?;
+            build_tray(app.handle())?;
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -74,18 +77,21 @@ pub fn run() {
     });
 }
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let fullscreen = MenuItem::with_id(app, MENU_FULLSCREEN, "截取全屏", true, None::<&str>)?;
-    let region = MenuItem::with_id(
-        app,
-        MENU_REGION,
-        "框选截屏",
-        true,
-        Some(shortcut::REGION_ACCELERATOR),
-    )?;
+/// The tray menu, with each capture's current shortcut shown beside it.
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let bindings = shortcut::current(app);
+    let accel = |s: Option<tauri_plugin_global_shortcut::Shortcut>| s.map(|s| s.into_string());
+    // The shortcut is only shown next to the item; if the menu cannot
+    // display it, show the item without it rather than failing.
+    let item = |id: &str, text: &str, accelerator: Option<String>| {
+        MenuItem::with_id(app, id, text, true, accelerator.as_deref())
+            .or_else(|_| MenuItem::with_id(app, id, text, true, None::<&str>))
+    };
+    let fullscreen = item(MENU_FULLSCREEN, "截取全屏", accel(bindings.screen))?;
+    let region = item(MENU_REGION, "框选截屏", accel(bindings.region))?;
     let prefs = MenuItem::with_id(app, MENU_PREFS, "首选项…", true, Some("CmdOrCtrl+,"))?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "退出 zrop", true, None::<&str>)?;
-    let menu = Menu::with_items(
+    Menu::with_items(
         app,
         &[
             &fullscreen,
@@ -95,8 +101,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
-    )?;
+    )
+}
 
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id("zrop")
         .icon(Image::new_owned(
             tray_icon::pixels(),
@@ -105,7 +113,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         ))
         .icon_as_template(true)
         .tooltip("zrop")
-        .menu(&menu)
+        .menu(&tray_menu(app)?)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_FULLSCREEN => start_capture(app.clone(), region::Mode::Screen, MENU_CLOSE_DELAY),
@@ -116,6 +124,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+/// Rebuild the tray menu, after its shortcuts (or language) change.
+pub(crate) fn refresh_tray_menu(app: &AppHandle) {
+    let (Some(tray), Ok(menu)) = (app.tray_by_id("zrop"), tray_menu(app)) else {
+        return;
+    };
+    let _ = tray.set_menu(Some(menu));
 }
 
 /// Open the capture overlays after `delay`: from the tray menu, long enough

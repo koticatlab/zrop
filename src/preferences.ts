@@ -7,7 +7,20 @@ interface Prefs {
   screenShortcut: string;
 }
 
+type Action = "region" | "screen";
+type Rejection = "invalid" | "needs-modifier" | "duplicate" | "unavailable";
+
 const MAC = navigator.userAgent.includes("Mac");
+
+const TEXT = {
+  recording: "按下新的快捷键…",
+  rejections: {
+    invalid: "无法识别这个快捷键",
+    "needs-modifier": MAC ? "需要包含 ⌘、⌃ 或 ⌥（F1–F12 除外）" : "需要包含 Ctrl、Alt 或 Win（F1–F12 除外）",
+    duplicate: "已用于另一个操作",
+    unavailable: "已被系统或其他应用占用",
+  } satisfies Record<Rejection, string>,
+};
 
 /** Show an accelerator the way the platform writes shortcuts: ⌘⇧1 on
  *  macOS, Ctrl+Shift+1 elsewhere. */
@@ -26,13 +39,120 @@ export function displayShortcut(accelerator: string): string {
 function keyLabel(code: string): string {
   if (code.startsWith("Digit")) return code.slice(5);
   if (code.startsWith("Key")) return code.slice(3);
-  return code;
+  const named: Record<string, string> = {
+    Space: MAC ? "Space" : "Space",
+    Minus: "-",
+    Equal: "=",
+    BracketLeft: "[",
+    BracketRight: "]",
+    Backslash: "\\",
+    Semicolon: ";",
+    Quote: "'",
+    Comma: ",",
+    Period: ".",
+    Slash: "/",
+    Backquote: "`",
+    ArrowUp: "↑",
+    ArrowDown: "↓",
+    ArrowLeft: "←",
+    ArrowRight: "→",
+  };
+  return named[code] ?? code;
 }
 
+/** The accelerator for a key press, or null while only modifiers are held. */
+function acceleratorOf(e: KeyboardEvent): string | null {
+  if (["Meta", "Control", "Alt", "Shift", "CapsLock", "Fn"].includes(e.key)) return null;
+  const mods = [
+    e.shiftKey && "shift",
+    e.ctrlKey && "control",
+    e.altKey && "alt",
+    e.metaKey && "super",
+  ].filter(Boolean);
+  return [...mods, e.code].join("+");
+}
+
+const message = document.querySelector<HTMLParagraphElement>("#shortcut-message")!;
+let prefs: Prefs = { regionShortcut: "", screenShortcut: "" };
+/** The row being recorded into, if any. */
+let recording: HTMLElement | null = null;
+
+function shortcutOf(action: Action): string {
+  return action === "region" ? prefs.regionShortcut : prefs.screenShortcut;
+}
+
+function render(): void {
+  for (const row of document.querySelectorAll<HTMLElement>(".row[data-action]")) {
+    const action = row.dataset.action as Action;
+    const recorder = row.querySelector<HTMLButtonElement>(".recorder")!;
+    const isRecording = row === recording;
+    recorder.classList.toggle("recording", isRecording);
+    recorder.textContent = isRecording ? TEXT.recording : displayShortcut(shortcutOf(action));
+    row.querySelector<HTMLButtonElement>(".clear")!.disabled = isRecording || !shortcutOf(action);
+  }
+}
+
+async function startRecording(row: HTMLElement): Promise<void> {
+  if (recording) await stopRecording();
+  recording = row;
+  message.textContent = "";
+  render();
+  // Stop the global shortcuts, so pressing the current one does not capture.
+  await invoke("prefs_pause_shortcuts", { paused: true });
+}
+
+async function stopRecording(): Promise<void> {
+  if (!recording) return;
+  recording = null;
+  render();
+  await invoke("prefs_pause_shortcuts", { paused: false });
+}
+
+async function save(action: Action, accelerator: string): Promise<void> {
+  try {
+    prefs = await invoke<Prefs>("prefs_set_shortcut", { action, accelerator });
+    message.textContent = "";
+  } catch (rejection) {
+    message.textContent = TEXT.rejections[rejection as Rejection] ?? String(rejection);
+  }
+  render();
+}
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      void stopRecording();
+      return;
+    }
+    const accelerator = acceleratorOf(e);
+    if (!accelerator) return; // still holding modifiers
+    const action = recording.dataset.action as Action;
+    void stopRecording().then(() => save(action, accelerator));
+  },
+  true,
+);
+
+document.addEventListener("click", (e) => {
+  const target = e.target as Element;
+  const row = target.closest<HTMLElement>(".row[data-action]");
+  if (target.closest(".recorder") && row) {
+    void startRecording(row);
+  } else if (target.closest(".clear") && row) {
+    void stopRecording().then(() => save(row.dataset.action as Action, ""));
+  } else {
+    void stopRecording(); // a click anywhere else cancels recording
+  }
+});
+
+window.addEventListener("blur", () => void stopRecording());
+
 async function init(): Promise<void> {
-  const prefs = await invoke<Prefs>("prefs_get");
-  document.querySelector("#region-shortcut")!.textContent = displayShortcut(prefs.regionShortcut);
-  document.querySelector("#screen-shortcut")!.textContent = displayShortcut(prefs.screenShortcut);
+  prefs = await invoke<Prefs>("prefs_get");
+  render();
 }
 
 void init();

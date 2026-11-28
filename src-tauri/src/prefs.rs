@@ -3,6 +3,8 @@
 use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use crate::shortcut::{self, Action, Bindings, Rejection};
+
 pub const PREFS_LABEL: &str = "preferences";
 
 /// Open the preferences window, or bring it to the front if it is open.
@@ -25,6 +27,14 @@ pub fn open(app: &AppHandle) {
             .build();
     match built {
         Ok(window) => {
+            // Never leave the shortcuts paused if the window closes while
+            // one is being recorded.
+            let handle = app.clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::Destroyed = event {
+                    crate::shortcut::pause(&handle, false);
+                }
+            });
             let _ = window.set_focus();
         }
         Err(err) => crate::report(app, Err(format!("无法打开首选项：{err}"))),
@@ -35,15 +45,44 @@ pub fn open(app: &AppHandle) {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prefs {
-    /// Accelerators in effect ("" when an action has none).
+    /// Accelerators in effect, e.g. "super+Digit1"; "" for none.
     pub region_shortcut: String,
     pub screen_shortcut: String,
 }
 
-#[tauri::command]
-pub fn prefs_get() -> Prefs {
-    Prefs {
-        region_shortcut: crate::shortcut::region().into_string(),
-        screen_shortcut: String::new(),
+impl From<Bindings> for Prefs {
+    fn from(b: Bindings) -> Self {
+        let text = |s: Option<tauri_plugin_global_shortcut::Shortcut>| {
+            s.map(|s| s.into_string()).unwrap_or_default()
+        };
+        Prefs {
+            region_shortcut: text(b.region),
+            screen_shortcut: text(b.screen),
+        }
     }
+}
+
+#[tauri::command]
+pub fn prefs_get(app: AppHandle) -> Prefs {
+    shortcut::current(&app).into()
+}
+
+/// Change the shortcut for `action` to `accelerator` ("" clears it). On
+/// success returns the new preferences; otherwise why it was refused, and
+/// nothing changes.
+#[tauri::command]
+pub fn prefs_set_shortcut(
+    app: AppHandle,
+    action: Action,
+    accelerator: String,
+) -> Result<Prefs, Rejection> {
+    let shortcut = shortcut::parse(&accelerator)?;
+    shortcut::set(&app, action, shortcut).map(Prefs::from)
+}
+
+/// Pause the global shortcuts while a new one is being recorded, so
+/// pressing it does not start a capture.
+#[tauri::command]
+pub fn prefs_pause_shortcuts(app: AppHandle, paused: bool) {
+    shortcut::pause(&app, paused);
 }
