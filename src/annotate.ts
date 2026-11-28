@@ -9,7 +9,7 @@ export interface Point {
   y: number;
 }
 
-export type Tool = "line";
+export type Tool = "line" | "arrow";
 
 export interface Style {
   color: string;
@@ -52,7 +52,7 @@ export function saveStyle(style: Style): void {
   }
 }
 
-/** With Shift held, snap a line to the nearest 45°. */
+/** With Shift held, snap a line or arrow to the nearest 45°. */
 export function constrain(_tool: Tool, from: Point, to: Point): Point {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -81,6 +81,36 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape): void {
       ctx.lineTo(shape.to.x, shape.to.y);
       ctx.stroke();
       break;
+    case "arrow":
+      drawArrow(ctx, shape.from, shape.to, shape.style.width);
+      break;
   }
   ctx.restore();
+}
+
+/** A line with a filled head at `to`. The head grows with the stroke width
+ *  but stays in proportion on short arrows. */
+function drawArrow(ctx: CanvasRenderingContext2D, from: Point, to: Point, width: number): void {
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  if (length === 0) return;
+  const head = Math.min(Math.max(10, width * 4), length * 0.6);
+  const angle = Math.atan2(to.y - from.y, to.x - from.x);
+  const spread = Math.PI / 7;
+  // Stop the shaft inside the head so its round cap does not poke out.
+  const shaftEnd = {
+    x: to.x - Math.cos(angle) * head * 0.6,
+    y: to.y - Math.sin(angle) * head * 0.6,
+  };
+
+  ctx.beginPath();
+  ctx.moveTo(from.x, from.y);
+  ctx.lineTo(shaftEnd.x, shaftEnd.y);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(to.x, to.y);
+  ctx.lineTo(to.x - head * Math.cos(angle - spread), to.y - head * Math.sin(angle - spread));
+  ctx.lineTo(to.x - head * Math.cos(angle + spread), to.y - head * Math.sin(angle + spread));
+  ctx.closePath();
+  ctx.fill();
 }
