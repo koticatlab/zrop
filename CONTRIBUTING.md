@@ -30,7 +30,7 @@ Tasks are tracked in the Mini Projects project `ZROP`. Mini Projects is only the
 
 ## Menu bar icon
 
-The tray icon is `src-tauri/icons/tray-template.png` (36 × 36, a black template image), generated from the artwork in `src-tauri/icons/source/` by `python3 scripts/make-tray-icon.py --preview <dir>` (needs Pillow). Regenerate it rather than editing the PNG by hand; the script keeps the square pixel off the beak solid and separated by a clear gap.
+The tray icon is `src-tauri/icons/tray-template.png`: the approved 36 × 36 px template (18 pt at 2x), a black image with the shape in the alpha channel so macOS tints it for light and dark menu bars. It is embedded as supplied; the full-size artwork is `src-tauri/icons/source/tray-camera-master.png`. When the design changes, replace both with the approved files rather than redrawing; the tests in `tray_icon.rs` check the template is a real alpha mask with the viewfinder and lens ring see-through.
 
 ## Before a PR
 

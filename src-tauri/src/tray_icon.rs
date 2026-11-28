@@ -1,10 +1,10 @@
-//! The menu bar icon: the kingfisher silhouette with a separate square
-//! "pixel" off its beak.
+//! The menu bar icon: a rangefinder camera with its lens off-centre.
 //!
-//! The 36 x 36 px image (18 pt at 2x) is generated from the artwork in
-//! `icons/source/` by `scripts/make-tray-icon.py` and embedded here. It is a
-//! template image (black, shape in the alpha channel), so macOS tints it for
-//! light and dark menu bars.
+//! `icons/tray-template.png` is the approved 36 x 36 px template (18 pt at
+//! 2x), embedded as is; the full-size artwork it came from is in
+//! `icons/source/tray-camera-master.png`. It is a template image (black,
+//! shape in the alpha channel), so macOS tints it for light and dark menu
+//! bars.
 
 /// Side of the square icon in pixels (18 pt at 2x).
 pub const SIZE: u32 = 36;
@@ -24,10 +24,6 @@ pub fn pixels() -> Vec<u8> {
 mod tests {
     use super::*;
 
-    fn alpha(rgba: &[u8], x: u32, y: u32) -> u8 {
-        rgba[((y * SIZE + x) * 4 + 3) as usize]
-    }
-
     #[test]
     fn is_a_36px_template_image() {
         let rgba = pixels();
@@ -37,41 +33,65 @@ mod tests {
             rgba.chunks(4)
                 .all(|p| p[3] == 0 || (p[0], p[1], p[2]) == (0, 0, 0))
         );
-        // A clear border, and the bird's edges are anti-aliased.
-        assert!((0..SIZE).all(|i| alpha(&rgba, i, 0) == 0 && alpha(&rgba, 0, i) == 0));
-        assert!(rgba.chunks(4).any(|p| p[3] > 0 && p[3] < 255));
+        // A real alpha mask: an export with alpha all zero (as one earlier
+        // draft had) would show nothing in the menu bar.
+        assert!(
+            rgba.chunks(4).filter(|p| p[3] == 255).count() > 100,
+            "solid body"
+        );
+    }
+
+    /// Transparent regions enclosed by the body, i.e. not reachable from the
+    /// edge of the image: the viewfinder window and the lens ring.
+    fn enclosed_holes(rgba: &[u8]) -> usize {
+        let n = SIZE as usize;
+        let clear = |i: usize| rgba[i * 4 + 3] < 128;
+        let mut seen = vec![false; n * n];
+        let mut holes = 0;
+        for start in 0..n * n {
+            if seen[start] || !clear(start) {
+                continue;
+            }
+            // Flood the transparent region from here; note if it reaches
+            // the edge (then it is background, not a hole).
+            let mut stack = vec![start];
+            seen[start] = true;
+            let mut touches_edge = false;
+            while let Some(i) = stack.pop() {
+                let (x, y) = (i % n, i / n);
+                touches_edge |= x == 0 || y == 0 || x == n - 1 || y == n - 1;
+                let mut neighbours = Vec::with_capacity(4);
+                if x > 0 {
+                    neighbours.push(i - 1);
+                }
+                if x + 1 < n {
+                    neighbours.push(i + 1);
+                }
+                if y > 0 {
+                    neighbours.push(i - n);
+                }
+                if y + 1 < n {
+                    neighbours.push(i + n);
+                }
+                for j in neighbours {
+                    if !seen[j] && clear(j) {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+            if !touches_edge {
+                holes += 1;
+            }
+        }
+        holes
     }
 
     #[test]
-    fn the_pixel_stands_apart_from_the_beak() {
-        let rgba = pixels();
-        // The square: its rows are where the right-most solid column is
-        // solid; its columns run left while all of those rows stay solid.
-        let right = (0..SIZE)
-            .rev()
-            .find(|&x| (0..SIZE).any(|y| alpha(&rgba, x, y) == 255))
-            .expect("square");
-        let rows: Vec<u32> = (0..SIZE)
-            .filter(|&y| alpha(&rgba, right, y) == 255)
-            .collect();
-        let left = (0..=right)
-            .rev()
-            .take_while(|&x| rows.iter().all(|&y| alpha(&rgba, x, y) == 255))
-            .last()
-            .unwrap();
+    fn viewfinder_and_lens_ring_are_see_through() {
         assert!(
-            right - left + 1 >= 3 && rows.len() >= 3,
-            "square at least 3 px"
-        );
-        // A fully transparent column between it and the bird, over its rows.
-        assert!(
-            rows.iter().all(|&y| alpha(&rgba, left - 1, y) == 0),
-            "gap before the square"
-        );
-        // And the bird is there, left of the gap.
-        assert!(
-            rows.iter()
-                .any(|&y| (0..left - 1).any(|x| alpha(&rgba, x, y) > 128))
+            enclosed_holes(&pixels()) >= 2,
+            "the viewfinder window and the lens ring must be transparent holes in the body"
         );
     }
 }
