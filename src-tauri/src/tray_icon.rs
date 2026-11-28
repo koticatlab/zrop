@@ -1,57 +1,23 @@
-//! The menu bar icon: a "Z" whose top-left and bottom-right turns are
-//! crop corners. It reads as zrop's initial and as a screenshot tool,
-//! without looking like the generic viewfinder or camera symbols other
-//! screenshot apps use.
+//! The menu bar icon: the kingfisher silhouette with a separate square
+//! "pixel" off its beak.
 //!
-//! Drawn in code (no asset file) as a single anti-aliased stroke, at 2x for
-//! the 18 pt menu bar slot, and used as a template image so macOS tints it
-//! for light and dark menu bars.
+//! The 36 x 36 px image (18 pt at 2x) is generated from the artwork in
+//! `icons/source/` by `scripts/make-tray-icon.py` and embedded here. It is a
+//! template image (black, shape in the alpha channel), so macOS tints it for
+//! light and dark menu bars.
 
 /// Side of the square icon in pixels (18 pt at 2x).
 pub const SIZE: u32 = 36;
-/// Stroke width in pixels.
-const STROKE: f32 = 3.4;
 
-/// The glyph as one continuous stroke: the top-left crop corner, across
-/// the top, the diagonal, across the bottom, and up into the bottom-right
-/// crop corner.
-const PATH: [(f32, f32); 6] = [
-    (8.0, 15.5),  // top-left corner, short leg down
-    (8.0, 9.0),   // top-left corner
-    (28.0, 9.0),  // top-right
-    (8.0, 27.0),  // bottom-left
-    (28.0, 27.0), // bottom-right corner
-    (28.0, 20.5), // bottom-right corner, short leg up
-];
+const PNG: &[u8] = include_bytes!("../icons/tray-template.png");
 
-/// RGBA pixels of the icon: black, with coverage in the alpha channel.
+/// RGBA pixels of the icon.
 pub fn pixels() -> Vec<u8> {
-    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            // Sample at the pixel centre.
-            let p = (x as f32 + 0.5, y as f32 + 0.5);
-            let distance = PATH
-                .windows(2)
-                .map(|seg| distance_to_segment(p, seg[0], seg[1]))
-                .fold(f32::INFINITY, f32::min);
-            // One pixel of soft edge for anti-aliasing.
-            let coverage = (STROKE / 2.0 + 0.5 - distance).clamp(0.0, 1.0);
-            rgba[((y * SIZE + x) * 4 + 3) as usize] = (coverage * 255.0).round() as u8;
-        }
-    }
-    rgba
-}
-
-fn distance_to_segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let length_sq = dx * dx + dy * dy;
-    let t = if length_sq == 0.0 {
-        0.0
-    } else {
-        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length_sq).clamp(0.0, 1.0)
-    };
-    ((p.0 - (a.0 + t * dx)).powi(2) + (p.1 - (a.1 + t * dy)).powi(2)).sqrt()
+    let image = image::load_from_memory_with_format(PNG, image::ImageFormat::Png)
+        .expect("the embedded tray icon is a valid PNG")
+        .to_rgba8();
+    debug_assert_eq!(image.dimensions(), (SIZE, SIZE));
+    image.into_raw()
 }
 
 #[cfg(test)]
@@ -63,32 +29,49 @@ mod tests {
     }
 
     #[test]
-    fn draws_the_glyph_with_soft_edges() {
+    fn is_a_36px_template_image() {
         let rgba = pixels();
         assert_eq!(rgba.len(), (SIZE * SIZE * 4) as usize);
-        // Solid on the stroke, clear in the empty corners, partial at edges.
-        assert_eq!(alpha(&rgba, 18, 8), 255); // top bar
-        assert_eq!(alpha(&rgba, 18, 26), 255); // bottom bar
-        assert_eq!(alpha(&rgba, 7, 12), 255); // top-left crop leg
-        assert_eq!(alpha(&rgba, 1, 34), 0);
-        assert_eq!(alpha(&rgba, 34, 1), 0);
+        // Template image: macOS tints through alpha, so the colour stays black.
         assert!(
-            rgba.chunks(4).any(|p| p[3] > 0 && p[3] < 255),
-            "anti-aliased"
+            rgba.chunks(4)
+                .all(|p| p[3] == 0 || (p[0], p[1], p[2]) == (0, 0, 0))
         );
-        // RGB stays black: macOS tints template images through alpha only.
-        assert!(rgba.chunks(4).all(|p| p[0] == 0 && p[1] == 0 && p[2] == 0));
+        // A clear border, and the bird's edges are anti-aliased.
+        assert!((0..SIZE).all(|i| alpha(&rgba, i, 0) == 0 && alpha(&rgba, 0, i) == 0));
+        assert!(rgba.chunks(4).any(|p| p[3] > 0 && p[3] < 255));
     }
 
-    /// Writes the icon to `$ZROP_ICON_PREVIEW` for a look at it.
     #[test]
-    fn preview() {
-        let Ok(path) = std::env::var("ZROP_ICON_PREVIEW") else {
-            return;
-        };
-        image::RgbaImage::from_raw(SIZE, SIZE, pixels())
-            .unwrap()
-            .save(path)
+    fn the_pixel_stands_apart_from_the_beak() {
+        let rgba = pixels();
+        // The square: its rows are where the right-most solid column is
+        // solid; its columns run left while all of those rows stay solid.
+        let right = (0..SIZE)
+            .rev()
+            .find(|&x| (0..SIZE).any(|y| alpha(&rgba, x, y) == 255))
+            .expect("square");
+        let rows: Vec<u32> = (0..SIZE)
+            .filter(|&y| alpha(&rgba, right, y) == 255)
+            .collect();
+        let left = (0..=right)
+            .rev()
+            .take_while(|&x| rows.iter().all(|&y| alpha(&rgba, x, y) == 255))
+            .last()
             .unwrap();
+        assert!(
+            right - left + 1 >= 3 && rows.len() >= 3,
+            "square at least 3 px"
+        );
+        // A fully transparent column between it and the bird, over its rows.
+        assert!(
+            rows.iter().all(|&y| alpha(&rgba, left - 1, y) == 0),
+            "gap before the square"
+        );
+        // And the bird is there, left of the gap.
+        assert!(
+            rows.iter()
+                .any(|&y| (0..left - 1).any(|x| alpha(&rgba, x, y) > 128))
+        );
     }
 }
