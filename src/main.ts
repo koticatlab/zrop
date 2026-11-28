@@ -8,10 +8,25 @@
 //   follows the cursor to whichever screen it moves onto.
 // Esc cancels in both.
 //
+// With a selection, the toolbar also offers annotation tools. Starting to
+// annotate pins the selection: it no longer moves or gets replaced.
+//
 // There is one overlay per monitor. Starting a selection on one tells Rust,
 // which clears the selection on all the others.
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import {
+  COLORS,
+  WIDTHS,
+  constrain,
+  drawShape,
+  isTiny,
+  loadStyle,
+  saveStyle,
+  type Point,
+  type Shape,
+  type Tool,
+} from "./annotate";
 
 interface FrameInfo {
   /** Which monitor this overlay covers. */
@@ -36,6 +51,8 @@ type Action = "save" | "copy";
 const MIN_SIZE = 3;
 /** Gap between the selection and the toolbar, and from the screen edge. */
 const GAP = 8;
+/** Single-key shortcuts for the annotation tools. */
+const TOOL_KEYS: Record<string, Tool> = { l: "line" };
 
 // Custom URI schemes are served as http://<scheme>.localhost on Windows.
 const FRAME_BASE = navigator.userAgent.includes("Windows")
@@ -43,17 +60,30 @@ const FRAME_BASE = navigator.userAgent.includes("Windows")
   : "zrop://localhost/frame";
 
 const shot = document.querySelector<HTMLCanvasElement>("#shot")!;
+const marks = document.querySelector<HTMLCanvasElement>("#marks")!;
 const selectionEl = document.querySelector<HTMLDivElement>("#selection")!;
 const sizeEl = document.querySelector<HTMLSpanElement>("#size")!;
 const toolbar = document.querySelector<HTMLDivElement>("#toolbar")!;
 const hint = document.querySelector<HTMLDivElement>("#hint")!;
+const colorsEl = document.querySelector<HTMLDivElement>("#colors")!;
+const widthsEl = document.querySelector<HTMLDivElement>("#widths")!;
+const undoButton = toolbar.querySelector<HTMLButtonElement>('[data-command="undo"]')!;
 
 let frame: FrameInfo | null = null;
 /** Where the current drag started; null when not dragging. */
-let anchor: { x: number; y: number } | null = null;
+let anchor: Point | null = null;
 /** The finished selection waiting for an action; null when there is none. */
 let selected: Rect | null = null;
 let done = false;
+
+// Annotation state.
+let tool: Tool | null = null;
+let style = loadStyle();
+const shapes: Shape[] = [];
+/** The shape being drawn right now. */
+let draft: Shape | null = null;
+/** Whether Rust has pinned the selection to this overlay. */
+let locked = false;
 
 async function paintFrame(): Promise<void> {
   frame = await invoke<FrameInfo>("region_frame");
@@ -64,10 +94,11 @@ async function paintFrame(): Promise<void> {
   shot.width = frame.width;
   shot.height = frame.height;
   shot.getContext("2d")!.putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
+  sizeMarks();
 
   if (frame.mode === "screen") {
     hint.textContent = "把鼠标移到这块屏幕即可选择 · Esc 取消";
-    if (frame.active) selectWholeScreen();
+    if (frame.active) void selectWholeScreen();
   }
   await invoke("region_ready");
 }
@@ -76,15 +107,21 @@ function screenMode(): boolean {
   return frame?.mode === "screen";
 }
 
+/** Ask Rust to clear the other screens. False when another screen is
+ *  already being annotated, in which case this one must not select. */
+function claim(): Promise<boolean> {
+  return invoke<boolean>("region_claim");
+}
+
 /** Screen mode: select this whole screen and clear the others. */
-function selectWholeScreen(): void {
+async function selectWholeScreen(): Promise<void> {
+  if (!(await claim()) || done) return;
   selected = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
   draw(selected);
   showToolbar(selected);
-  void invoke("region_claim");
 }
 
-function rectBetween(a: { x: number; y: number }, b: { x: number; y: number }): Rect {
+function rectBetween(a: Point, b: Point): Rect {
   const x = Math.max(0, Math.min(a.x, b.x));
   const y = Math.max(0, Math.min(a.y, b.y));
   const right = Math.min(window.innerWidth, Math.max(a.x, b.x));
@@ -92,9 +129,14 @@ function rectBetween(a: { x: number; y: number }, b: { x: number; y: number }): 
   return { x, y, width: right - x, height: bottom - y };
 }
 
+function inside(rect: Rect, p: Point): boolean {
+  return p.x >= rect.x && p.y >= rect.y && p.x <= rect.x + rect.width && p.y <= rect.y + rect.height;
+}
+
 function draw(rect: Rect | null): void {
   document.body.classList.toggle("selecting", rect !== null);
   selectionEl.hidden = rect === null;
+  renderMarks();
   if (!rect) return;
 
   Object.assign(selectionEl.style, {
@@ -124,11 +166,11 @@ function showToolbar(rect: Rect): void {
   let top = rect.y + rect.height + GAP; // below
   if (top + height > window.innerHeight - GAP) top = rect.y - height - GAP; // above
   // Inside, near the bottom edge. A whole-screen selection gets it centred.
-  const inside = top < GAP;
-  if (inside) top = rect.y + rect.height - height - GAP * 4;
+  const insideBottom = top < GAP;
+  if (insideBottom) top = rect.y + rect.height - height - GAP * 4;
   const wholeWidth = rect.width >= window.innerWidth;
 
-  toolbar.style.left = `${inside && wholeWidth ? (window.innerWidth - width) / 2 : left}px`;
+  toolbar.style.left = `${insideBottom && wholeWidth ? (window.innerWidth - width) / 2 : left}px`;
   toolbar.style.top = `${Math.max(GAP, top)}px`;
 }
 
@@ -139,14 +181,162 @@ function clearSelection(): void {
   draw(null);
 }
 
+// ---------------------------------------------------------------------------
+// Annotations
+
+/** Match the annotation canvas to the window at device resolution. */
+function sizeMarks(): void {
+  const dpr = window.devicePixelRatio || 1;
+  marks.width = Math.round(window.innerWidth * dpr);
+  marks.height = Math.round(window.innerHeight * dpr);
+  renderMarks();
+}
+
+function renderMarks(): void {
+  const ctx = marks.getContext("2d")!;
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, marks.width, marks.height);
+  if (!selected) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(selected.x, selected.y, selected.width, selected.height);
+  ctx.clip();
+  for (const shape of shapes) drawShape(ctx, shape);
+  if (draft) drawShape(ctx, draft);
+  ctx.restore();
+  undoButton.disabled = shapes.length === 0;
+}
+
+function setTool(next: Tool | null): void {
+  tool = next;
+  for (const button of toolbar.querySelectorAll<HTMLButtonElement>("[data-tool]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+  }
+  document.body.classList.toggle("annotating", tool !== null);
+}
+
+function setStyle(next: Partial<typeof style>): void {
+  style = { ...style, ...next };
+  saveStyle(style);
+  for (const b of colorsEl.querySelectorAll<HTMLButtonElement>("[data-color]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.color === style.color));
+  }
+  for (const b of widthsEl.querySelectorAll<HTMLButtonElement>("[data-width]")) {
+    b.setAttribute("aria-pressed", String(Number(b.dataset.width) === style.width));
+  }
+  // The dropdown buttons show the current choice.
+  toolbar.querySelector<HTMLSpanElement>(".current-color")!.style.background = style.color;
+  const sample = toolbar.querySelector<HTMLSpanElement>(".current-width span")!;
+  sample.style.height = `${style.width}px`;
+  sample.style.background = style.color;
+}
+
+// ---- Dropdowns (colour, width)
+
+function openMenus(): HTMLElement[] {
+  return [...toolbar.querySelectorAll<HTMLElement>(".dd-menu:not([hidden])")];
+}
+
+function closeMenus(): void {
+  for (const menu of openMenus()) menu.hidden = true;
+  for (const t of toolbar.querySelectorAll("[data-dropdown]")) t.setAttribute("aria-expanded", "false");
+}
+
+function toggleMenu(toggle: HTMLButtonElement): void {
+  const menu = document.getElementById(toggle.dataset.dropdown!)!;
+  const wasOpen = !menu.hidden;
+  closeMenus();
+  if (wasOpen) return;
+  menu.hidden = false;
+  toggle.setAttribute("aria-expanded", "true");
+  // Open upwards when there is no room below the toolbar.
+  menu.classList.remove("up");
+  const bottom = menu.getBoundingClientRect().bottom;
+  if (bottom > window.innerHeight - GAP) menu.classList.add("up");
+}
+
+/** Pin the selection to this overlay once the user starts annotating. */
+function lock(): void {
+  if (locked) return;
+  locked = true;
+  void invoke("region_lock");
+}
+
+function undo(): void {
+  shapes.pop();
+  renderMarks();
+}
+
+function buildStylePickers(): void {
+  for (const color of COLORS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "swatch";
+    b.dataset.color = color;
+    b.title = color;
+    b.innerHTML = `<span style="background:${color}"></span>`;
+    colorsEl.append(b);
+  }
+  const custom = document.createElement("label");
+  custom.className = "swatch custom-color";
+  custom.title = "自定义颜色";
+  custom.innerHTML = '<span></span><input type="color" aria-label="自定义颜色" />';
+  const input = custom.querySelector("input")!;
+  input.value = style.color;
+  input.addEventListener("input", () => setStyle({ color: input.value }));
+  input.addEventListener("change", closeMenus);
+  colorsEl.append(custom);
+
+  const labels = ["细", "中", "粗"];
+  WIDTHS.forEach((width, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "width";
+    b.dataset.width = String(width);
+    b.innerHTML = `<span class="width-sample" style="height:${width}px"></span>${labels[i] ?? ""}`;
+    widthsEl.append(b);
+  });
+  setStyle({});
+}
+
+/** Draw the annotations at the capture's physical resolution and hand the
+ *  layer to Rust, which composites it onto the crop. */
+async function uploadLayer(rect: Rect): Promise<void> {
+  if (!frame || shapes.length === 0) return;
+  const px = await invoke<{ x: number; y: number; width: number; height: number }>(
+    "region_pixel_rect",
+    { selection: selectionPayload(rect) },
+  );
+  const canvas = document.createElement("canvas");
+  canvas.width = px.width;
+  canvas.height = px.height;
+  const ctx = canvas.getContext("2d")!;
+  // CSS point (x, y) -> layer pixel (x * sx - px.x, y * sy - px.y).
+  const sx = frame.width / window.innerWidth;
+  const sy = frame.height / window.innerHeight;
+  ctx.setTransform(sx, 0, 0, sy, -px.x, -px.y);
+  for (const shape of shapes) drawShape(ctx, shape);
+  const pixels = ctx.getImageData(0, 0, px.width, px.height).data;
+  await invoke("region_set_layer", new Uint8Array(pixels.buffer), {
+    headers: { "x-width": String(px.width), "x-height": String(px.height) },
+  });
+}
+
+function selectionPayload(rect: Rect) {
+  return { ...rect, viewWidth: window.innerWidth, viewHeight: window.innerHeight };
+}
+
+// ---------------------------------------------------------------------------
+// Finishing
+
 async function finish(action: Action): Promise<void> {
   if (!selected || done) return;
   done = true;
   try {
-    await invoke("region_finish", {
-      selection: { ...selected, viewWidth: window.innerWidth, viewHeight: window.innerHeight },
-      action,
-    });
+    await uploadLayer(selected);
+    await invoke("region_finish", { selection: selectionPayload(selected), action });
   } catch (err) {
     console.error("zrop overlay:", err);
     done = false;
@@ -159,19 +349,45 @@ async function cancel(): Promise<void> {
   await invoke("region_cancel");
 }
 
+// ---------------------------------------------------------------------------
+// Input
+
+function pointOf(e: PointerEvent): Point {
+  return { x: e.clientX, y: e.clientY };
+}
+
 window.addEventListener("pointerdown", (e) => {
   if (done || e.button !== 0) return;
   if (toolbar.contains(e.target as Node)) return; // a toolbar click, not a new drag
+  if (openMenus().length > 0) {
+    closeMenus(); // a click outside an open dropdown just closes it
+    return;
+  }
+  const p = pointOf(e);
+
+  // Drawing an annotation inside the selection.
+  if (selected && tool) {
+    if (!inside(selected, p)) return; // with a tool active, outside clicks do nothing
+    lock();
+    draft = { tool, style: { ...style }, from: p, to: p };
+    document.documentElement.setPointerCapture?.(e.pointerId);
+    return;
+  }
+  // Once annotated, the selection stays put.
+  if (shapes.length > 0) return;
+
   if (screenMode()) {
-    if (!selected) selectWholeScreen();
+    if (!selected) void selectWholeScreen();
     return;
   }
   // Dragging again replaces the current selection.
   selected = null;
   toolbar.hidden = true;
-  anchor = { x: e.clientX, y: e.clientY };
+  anchor = p;
   document.documentElement.setPointerCapture?.(e.pointerId);
-  void invoke("region_claim"); // clear the other screens
+  void claim().then((ok) => {
+    if (!ok) clearSelection(); // another screen is being annotated
+  });
 });
 
 // A selection started on another screen. Listen on this window only: the
@@ -180,28 +396,42 @@ window.addEventListener("pointerdown", (e) => {
 // overlay that started the selection, as a second guard.
 const thisWindow = getCurrentWebviewWindow();
 void thisWindow.listen<string>("region-clear", (event) => {
-  if (!done && event.payload !== thisWindow.label) clearSelection();
+  if (!done && !locked && event.payload !== thisWindow.label) clearSelection();
 });
 
 // Screen mode: Rust watches the cursor and tells the overlay it moved onto.
 void thisWindow.listen("region-select-screen", () => {
-  if (!done && screenMode() && !selected) selectWholeScreen();
+  if (!done && screenMode() && !selected) void selectWholeScreen();
 });
 
 window.addEventListener("pointermove", (e) => {
+  if (done) return;
+  if (draft) {
+    const p = pointOf(e);
+    draft.to = e.shiftKey ? constrain(draft.tool, draft.from, p) : p;
+    renderMarks();
+    return;
+  }
   // Screen mode: moving over this screen selects it (Rust also tracks the
   // cursor, since mouse moves are not always delivered to inactive windows).
   if (screenMode()) {
-    if (!done && !selected) selectWholeScreen();
+    if (!selected) void selectWholeScreen();
     return;
   }
-  if (!anchor || done) return;
-  draw(rectBetween(anchor, { x: e.clientX, y: e.clientY }));
+  if (!anchor) return;
+  draw(rectBetween(anchor, pointOf(e)));
 });
 
 window.addEventListener("pointerup", (e) => {
-  if (!anchor || done || e.button !== 0) return;
-  const rect = rectBetween(anchor, { x: e.clientX, y: e.clientY });
+  if (done || e.button !== 0) return;
+  if (draft) {
+    if (!isTiny(draft)) shapes.push(draft);
+    draft = null;
+    renderMarks();
+    return;
+  }
+  if (!anchor) return;
+  const rect = rectBetween(anchor, pointOf(e));
   anchor = null;
   if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) {
     clearSelection();
@@ -213,14 +443,28 @@ window.addEventListener("pointerup", (e) => {
 });
 
 toolbar.addEventListener("click", (e) => {
-  const button = (e.target as Element).closest<HTMLButtonElement>("button[data-action]");
-  if (button) void finish(button.dataset.action as Action);
+  const target = e.target as Element;
+  const button = target.closest<HTMLButtonElement>("button");
+  if (!button || button.disabled) return;
+  if (button.dataset.dropdown) {
+    toggleMenu(button);
+    return;
+  }
+  if (button.dataset.color || button.dataset.width) closeMenus();
+  if (button.dataset.action) void finish(button.dataset.action as Action);
+  else if (button.dataset.tool) {
+    const next = button.dataset.tool as Tool;
+    setTool(tool === next ? null : next);
+  } else if (button.dataset.color) setStyle({ color: button.dataset.color });
+  else if (button.dataset.width) setStyle({ width: Number(button.dataset.width) });
+  else if (button.dataset.command === "undo") undo();
 });
 
-// Right click clears the selection, or cancels when there is none.
+// Right click clears the selection, or cancels when there is none. Once
+// annotated it does nothing, so a stray click cannot throw the work away.
 window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
-  if (done) return;
+  if (done || shapes.length > 0) return;
   if (!screenMode() && (anchor || selected)) clearSelection();
   else void cancel();
 });
@@ -228,20 +472,31 @@ window.addEventListener("contextmenu", (e) => {
 window.addEventListener("keydown", (e) => {
   if (done) return;
   if (e.key === "Escape") {
-    void cancel();
+    if (openMenus().length > 0) closeMenus();
+    else void cancel();
     return;
   }
   if (!selected) return;
   const command = e.metaKey || e.ctrlKey;
-  if ((command && e.key.toLowerCase() === "c") || e.key === "Enter") {
+  const key = e.key.toLowerCase();
+  if (command && key === "z") {
+    e.preventDefault();
+    undo();
+  } else if ((command && key === "c") || e.key === "Enter") {
     e.preventDefault();
     void finish("copy");
-  } else if (command && e.key.toLowerCase() === "s") {
+  } else if (command && key === "s") {
     e.preventDefault();
     void finish("save");
+  } else if (!command && !e.altKey && TOOL_KEYS[key]) {
+    const next = TOOL_KEYS[key];
+    setTool(tool === next ? null : next);
   }
 });
 
+window.addEventListener("resize", sizeMarks);
+
+buildStylePickers();
 paintFrame().catch((err) => {
   console.error("zrop overlay:", err);
   void cancel();

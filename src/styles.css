@@ -130,3 +130,161 @@ body.selecting #hint {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* Annotations: drawn over the frozen screen, clipped to the selection. */
+#marks {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+
+#toolbar {
+  align-items: center;
+}
+
+#toolbar .group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#toolbar .sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: rgb(255 255 255 / 0.18);
+}
+
+#toolbar button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.22);
+}
+
+#toolbar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+
+/* Colour and width are dropdowns: the toolbar shows the current value,
+   the menu holds the choices. */
+#toolbar .dropdown {
+  position: relative;
+}
+
+#toolbar .dd-toggle {
+  gap: 2px;
+  padding: 5px 4px 5px 7px;
+}
+
+#toolbar .caret {
+  width: 12px;
+  height: 12px;
+  opacity: 0.7;
+}
+
+#toolbar .current-color {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
+}
+
+#toolbar .current-width {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 16px;
+}
+
+#toolbar .current-width span,
+#toolbar .width-sample {
+  display: block;
+  width: 100%;
+  border-radius: 99px;
+  background: #fff;
+}
+
+.dd-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: repeat(4, 26px);
+  gap: 2px;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgb(30 30 30 / 0.96);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+  z-index: 1;
+}
+
+.dd-menu[hidden] {
+  display: none;
+}
+
+/* Near the bottom of the screen the menu opens upwards. */
+.dd-menu.up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.dd-menu.dd-list {
+  grid-template-columns: 1fr;
+  min-width: 96px;
+}
+
+#toolbar .swatch {
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+#toolbar .swatch span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
+}
+
+#toolbar .width {
+  gap: 8px;
+  justify-content: flex-start;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+#toolbar .width .width-sample {
+  width: 28px;
+  flex: none;
+}
+
+#toolbar .custom-color {
+  position: relative;
+  overflow: hidden;
+}
+
+#toolbar .custom-color span {
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+
+#toolbar .custom-color input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#toolbar label.swatch {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+#toolbar label.swatch:hover {
+  background: rgb(255 255 255 / 0.14);
+}
