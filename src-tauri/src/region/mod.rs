@@ -219,26 +219,85 @@ fn overlays(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> {
         .map(|(_, window)| window)
 }
 
+/// Origins the app's own pages are served from. In development the pages
+/// come from the Vite dev server instead.
+const APP_ORIGINS: [&str; 3] = [
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+];
+const DEV_ORIGIN: &str = "http://localhost:1420";
+
 /// Serve monitor `i`'s frozen frame as raw RGBA at `zrop://localhost/frame/i`.
-pub fn serve_frame<R: Runtime>(app: &AppHandle<R>, path: &str) -> Response<Vec<u8>> {
+///
+/// Only the overlay covering monitor `i` may read it, only while its capture
+/// is in progress, and only from the app's own origin. Everything else gets
+/// 403 (wrong page) or 404 (no such frame, or the capture has ended).
+pub fn serve_frame<R: Runtime>(
+    app: &AppHandle<R>,
+    requester: &str,
+    request: &tauri::http::Request<Vec<u8>>,
+) -> Response<Vec<u8>> {
+    let origin = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok());
+    let refuse = |status: StatusCode| {
+        Response::builder()
+            .status(status)
+            .body(Vec::new())
+            .expect("static response parts are valid")
+    };
+    let path = request.uri().path();
+    let index = match frame_access(requester, path, origin, tauri::is_dev()) {
+        Ok(index) => index,
+        Err(status) => {
+            eprintln!("zrop: refused {path} to {requester:?} (origin {origin:?}): {status}");
+            return refuse(status);
+        }
+    };
+
+    let state = app.state::<Pending>();
+    let guard = state.0.lock().unwrap();
+    let Some(frame) = guard.as_ref().and_then(|session| session.frames.get(index)) else {
+        return refuse(StatusCode::NOT_FOUND);
+    };
+    let mut builder = Response::builder()
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::VARY, "Origin");
+    // Let the page read the bytes cross-origin: only its own origin, never "*".
+    if let Some(origin) = origin {
+        builder = builder.header(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    }
+    builder
+        .body(frame.image.as_raw().clone())
+        .expect("static response parts are valid")
+}
+
+/// Decide whether `requester` (a webview label) may read the frame at
+/// `path`, asked from `origin`. Returns the monitor index, or the status to
+/// refuse with.
+fn frame_access(
+    requester: &str,
+    path: &str,
+    origin: Option<&str>,
+    dev: bool,
+) -> Result<usize, StatusCode> {
     let index = path
         .trim_start_matches('/')
         .strip_prefix("frame/")
-        .and_then(|i| i.parse::<usize>().ok());
-    let state = app.state::<Pending>();
-    let guard = state.0.lock().unwrap();
-    let frame = guard
-        .as_ref()
-        .zip(index)
-        .and_then(|(session, i)| session.frames.get(i));
-    let builder = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
-    match frame {
-        Some(frame) => builder
-            .header(header::CONTENT_TYPE, "application/octet-stream")
-            .body(frame.image.as_raw().clone()),
-        None => builder.status(StatusCode::NOT_FOUND).body(Vec::new()),
+        .and_then(|i| i.parse::<usize>().ok())
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if overlay_index(requester) != Some(index) {
+        return Err(StatusCode::FORBIDDEN);
     }
-    .expect("static response parts are valid")
+    if let Some(origin) = origin {
+        let expected = APP_ORIGINS.contains(&origin) || (dev && origin == DEV_ORIGIN);
+        if !expected {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+    Ok(index)
 }
 
 #[derive(Serialize)]
@@ -566,6 +625,50 @@ mod tests {
         assert_eq!(capture.get_pixel(0, 0).0, [0, 0, 255, 255]); // untouched
         assert_eq!(capture.get_pixel(1, 0).0, [255, 0, 0, 255]); // annotated
         assert!(composite(&mut capture, &RgbaImage::new(3, 1)).is_err());
+    }
+
+    #[test]
+    fn only_the_matching_overlay_reads_its_frame() {
+        let app = Some("tauri://localhost");
+        assert_eq!(frame_access("overlay-1", "/frame/1", app, false), Ok(1));
+        // Another overlay, the toast, or no window at all.
+        assert_eq!(
+            frame_access("overlay-0", "/frame/1", app, false),
+            Err(StatusCode::FORBIDDEN)
+        );
+        assert_eq!(
+            frame_access("toast", "/frame/0", app, false),
+            Err(StatusCode::FORBIDDEN)
+        );
+        assert_eq!(
+            frame_access("", "/frame/0", app, false),
+            Err(StatusCode::FORBIDDEN)
+        );
+        // Unknown paths.
+        assert_eq!(
+            frame_access("overlay-0", "/frame/x", app, false),
+            Err(StatusCode::NOT_FOUND)
+        );
+        assert_eq!(
+            frame_access("overlay-0", "/other", app, false),
+            Err(StatusCode::NOT_FOUND)
+        );
+    }
+
+    #[test]
+    fn frames_are_refused_to_unexpected_origins() {
+        let from = |origin| frame_access("overlay-0", "/frame/0", Some(origin), false);
+        assert_eq!(from("https://tauri.localhost"), Ok(0));
+        assert_eq!(from("https://example.com"), Err(StatusCode::FORBIDDEN));
+        assert_eq!(from("null"), Err(StatusCode::FORBIDDEN));
+        // The dev server only counts in development.
+        assert_eq!(from(DEV_ORIGIN), Err(StatusCode::FORBIDDEN));
+        assert_eq!(
+            frame_access("overlay-0", "/frame/0", Some(DEV_ORIGIN), true),
+            Ok(0)
+        );
+        // Same-origin requests may send no Origin header at all.
+        assert_eq!(frame_access("overlay-0", "/frame/0", None, false), Ok(0));
     }
 
     #[test]
