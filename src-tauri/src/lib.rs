@@ -126,13 +126,12 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(
         app,
         &[
-            &about,
-            &PredefinedMenuItem::separator(app)?,
             &fullscreen,
             &region,
             &PredefinedMenuItem::separator(app)?,
             &prefs,
             &PredefinedMenuItem::separator(app)?,
+            &about,
             &quit,
         ],
     )
