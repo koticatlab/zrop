@@ -161,7 +161,12 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
                 if let Some((_, previous_app)) = close_session(&handle, id) {
                     restore_focus(&handle, previous_app);
                 }
-                crate::report(&handle, Err(format!("无法打开选区窗口：{err}")));
+                let lang = crate::i18n::current(&handle);
+                let text = crate::i18n::Text::CannotOpenOverlay;
+                crate::report(
+                    &handle,
+                    Err(crate::i18n::format(lang, text, &[&err.to_string()])),
+                );
                 return;
             }
         }

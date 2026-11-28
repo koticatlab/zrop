@@ -1,6 +1,7 @@
 // The notice shown after a capture. Rust stores what to say and opens this
 // page in a small transparent window that never takes focus.
 import { invoke } from "@tauri-apps/api/core";
+import { initLanguage, t } from "./i18n";
 
 type Notice =
   | { kind: "saved"; path: string; dir: string }
@@ -35,29 +36,29 @@ function render(notice: Notice): number {
   switch (notice.kind) {
     case "saved":
       icon.textContent = "✓";
-      title.textContent = "已保存";
+      title.textContent = t("toast.saved");
       detail.textContent = notice.path.split("/").pop() + " · " + notice.dir;
       detail.title = notice.path;
-      action.textContent = "在访达中显示";
+      action.textContent = t("toast.reveal");
       action.onclick = () => void invoke("toast_reveal");
       action.hidden = false;
       return SHOW_MS;
     case "copied":
       icon.textContent = "✓";
-      title.textContent = "已复制到剪贴板";
-      detail.textContent = "可以粘贴到其他应用";
+      title.textContent = t("toast.copied");
+      detail.textContent = t("toast.copied.detail");
       return SHOW_MS;
     case "nopermission":
       icon.textContent = "!";
-      title.textContent = "没有写入权限";
-      detail.textContent = `请在系统设置中允许 zrop 访问 ${notice.dir}`;
-      action.textContent = "打开系统设置";
+      title.textContent = t("toast.noPermission");
+      detail.textContent = t("toast.noPermission.detail", { dir: notice.dir });
+      action.textContent = t("toast.openSettings");
       action.onclick = () => void invoke("toast_open_privacy");
       action.hidden = false;
       return ERROR_SHOW_MS;
     case "failed":
       icon.textContent = "!";
-      title.textContent = "截屏失败";
+      title.textContent = t("toast.failed");
       detail.textContent = notice.message;
       detail.title = notice.message;
       return ERROR_SHOW_MS;
@@ -65,6 +66,7 @@ function render(notice: Notice): number {
 }
 
 async function init(): Promise<void> {
+  await initLanguage();
   const notice = await invoke<Notice | null>("toast_content");
   if (!notice) return close();
   const ms = render(notice);

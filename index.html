@@ -14,58 +14,58 @@
     <div id="dim"></div>
     <div id="selection" hidden><span id="size"></span></div>
     <canvas id="marks"></canvas>
-    <div id="toolbar" role="toolbar" aria-label="截图操作" hidden>
-      <div class="group" id="tools" aria-label="标注工具">
-        <button type="button" data-tool="line" title="线条（L，按住 Shift 锁定 45°）" aria-pressed="false">
+    <div id="toolbar" role="toolbar" data-i18n-aria="toolbar" hidden>
+      <div class="group" id="tools" data-i18n-aria="tools">
+        <button type="button" data-tool="line" data-i18n-title="tool.line" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5" /></svg>
         </button>
-        <button type="button" data-tool="arrow" title="箭头（A，按住 Shift 锁定 45°）" aria-pressed="false">
+        <button type="button" data-tool="arrow" data-i18n-title="tool.arrow" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6" /><path d="M10 5h9v9" /></svg>
         </button>
-        <button type="button" data-tool="rect" title="矩形框（R，按住 Shift 画正方形）" aria-pressed="false">
+        <button type="button" data-tool="rect" data-i18n-title="tool.rect" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1" /></svg>
         </button>
-        <button type="button" data-tool="ellipse" title="椭圆圈（E，按住 Shift 画正圆）" aria-pressed="false">
+        <button type="button" data-tool="ellipse" data-i18n-title="tool.ellipse" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="8" ry="6" /></svg>
         </button>
-        <button type="button" data-tool="text" title="文字（T，回车完成，Shift+回车换行）" aria-pressed="false">
+        <button type="button" data-tool="text" data-i18n-title="tool.text" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2" /><path d="M12 4v16" /><path d="M9 20h6" /></svg>
         </button>
-        <button type="button" data-tool="pen" title="随笔（P，粗细和颜色跟随设置）" aria-pressed="false">
+        <button type="button" data-tool="pen" data-i18n-title="tool.pen" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17c3-6 5-9 7-9s1 6 3 6 3-4 6-8" /></svg>
         </button>
-        <button type="button" data-tool="mask" title="模糊（M，框中内容模糊化，粗细控制强度）" aria-pressed="false">
+        <button type="button" data-tool="mask" data-i18n-title="tool.mask" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 10h16M4 15h16M10 4v16M15 4v16" /></svg>
         </button>
       </div>
       <span class="sep"></span>
       <div class="dropdown">
-        <button type="button" class="dd-toggle" data-dropdown="widths" title="粗细" aria-haspopup="true" aria-expanded="false">
+        <button type="button" class="dd-toggle" data-dropdown="widths" data-i18n-title="width" aria-haspopup="true" aria-expanded="false">
           <span class="current-width"><span></span></span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
         </button>
-        <div class="dd-menu dd-list" id="widths" aria-label="粗细" hidden></div>
+        <div class="dd-menu dd-list" id="widths" data-i18n-aria="width" hidden></div>
       </div>
       <div class="dropdown">
-        <button type="button" class="dd-toggle" data-dropdown="colors" title="颜色" aria-haspopup="true" aria-expanded="false">
+        <button type="button" class="dd-toggle" data-dropdown="colors" data-i18n-title="color" aria-haspopup="true" aria-expanded="false">
           <span class="current-color"></span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
         </button>
-        <div class="dd-menu" id="colors" aria-label="颜色" hidden></div>
+        <div class="dd-menu" id="colors" data-i18n-aria="color" hidden></div>
       </div>
       <span class="sep"></span>
-      <button type="button" data-command="undo" title="撤销（⌘Z）">
+      <button type="button" data-command="undo" data-i18n-title="undo">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
       </button>
-      <button type="button" data-command="redo" title="重做（⌘⇧Z）">
+      <button type="button" data-command="redo" data-i18n-title="redo">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>
       </button>
       <span class="sep"></span>
-      <button type="button" data-action="save" title="另存为…（⌘S）">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" /></svg>保存
+      <button type="button" data-action="save" data-i18n-title="save.title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" /></svg><span data-i18n="save">保存</span>
       </button>
-      <button type="button" data-action="copy" title="复制到剪贴板（⌘C / 回车）">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>复制
+      <button type="button" data-action="copy" data-i18n-title="copy.title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg><span data-i18n="copy">复制</span>
       </button>
     </div>
-    <div id="hint">拖拽选择区域 · Esc 取消</div>
+    <div id="hint" data-i18n="hint.region">拖拽选择区域 · Esc 取消</div>
   </body>
 </html>

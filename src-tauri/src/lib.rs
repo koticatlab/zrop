@@ -1,4 +1,5 @@
 mod capture;
+mod i18n;
 mod output;
 mod prefs;
 mod region;
@@ -45,6 +46,8 @@ pub fn run() {
             region::region_finish,
             region::region_cancel,
             prefs::prefs_get,
+            i18n::app_language,
+            i18n::prefs_set_language,
             prefs::prefs_set_shortcut,
             prefs::prefs_pause_shortcuts,
             toast::toast_content,
@@ -87,10 +90,26 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         MenuItem::with_id(app, id, text, true, accelerator.as_deref())
             .or_else(|_| MenuItem::with_id(app, id, text, true, None::<&str>))
     };
-    let fullscreen = item(MENU_FULLSCREEN, "截取全屏", accel(bindings.screen))?;
-    let region = item(MENU_REGION, "框选截屏", accel(bindings.region))?;
-    let prefs = MenuItem::with_id(app, MENU_PREFS, "首选项…", true, Some("CmdOrCtrl+,"))?;
-    let quit = MenuItem::with_id(app, MENU_QUIT, "退出 zrop", true, None::<&str>)?;
+    let lang = i18n::current(app);
+    let t = |key| i18n::text(lang, key);
+    let fullscreen = item(
+        MENU_FULLSCREEN,
+        t(i18n::Text::MenuFullScreen),
+        accel(bindings.screen),
+    )?;
+    let region = item(
+        MENU_REGION,
+        t(i18n::Text::MenuRegion),
+        accel(bindings.region),
+    )?;
+    let prefs = MenuItem::with_id(
+        app,
+        MENU_PREFS,
+        t(i18n::Text::MenuPrefs),
+        true,
+        Some("CmdOrCtrl+,"),
+    )?;
+    let quit = MenuItem::with_id(app, MENU_QUIT, t(i18n::Text::MenuQuit), true, None::<&str>)?;
     Menu::with_items(
         app,
         &[
@@ -148,12 +167,13 @@ pub(crate) fn start_capture(app: AppHandle, mode: region::Mode, delay: Duration)
 /// Tell the user how a capture went: a toast on screen, plus the tray
 /// tooltip and the log.
 pub(crate) fn report(app: &AppHandle, result: Result<toast::Notice, String>) {
+    let lang = i18n::current(app);
     let notice = result.unwrap_or_else(|message| toast::Notice::Failed { message });
     let summary = match &notice {
-        toast::Notice::Saved { path, .. } => format!("已保存 {path}"),
-        toast::Notice::Copied => "已复制到剪贴板".to_string(),
-        toast::Notice::NoPermission { dir } => format!("没有写入 {dir} 的权限"),
-        toast::Notice::Failed { message } => format!("截屏失败：{message}"),
+        toast::Notice::Saved { path, .. } => i18n::format(lang, i18n::Text::Saved, &[path]),
+        toast::Notice::Copied => i18n::text(lang, i18n::Text::Copied).to_string(),
+        toast::Notice::NoPermission { dir } => i18n::format(lang, i18n::Text::NoPermission, &[dir]),
+        toast::Notice::Failed { message } => i18n::format(lang, i18n::Text::Failed, &[message]),
     };
     println!("zrop: {summary}");
     if let Some(tray) = app.tray_by_id("zrop") {

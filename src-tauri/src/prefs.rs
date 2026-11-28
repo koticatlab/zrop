@@ -17,7 +17,10 @@ pub fn open(app: &AppHandle) {
     }
     let built =
         WebviewWindowBuilder::new(app, PREFS_LABEL, WebviewUrl::App("preferences.html".into()))
-            .title("首选项")
+            .title(crate::i18n::text(
+                crate::i18n::current(app),
+                crate::i18n::Text::PrefsTitle,
+            ))
             .inner_size(480.0, 340.0)
             .resizable(false)
             .minimizable(false)
@@ -37,7 +40,22 @@ pub fn open(app: &AppHandle) {
             });
             let _ = window.set_focus();
         }
-        Err(err) => crate::report(app, Err(format!("无法打开首选项：{err}"))),
+        Err(err) => crate::report(
+            app,
+            Err(crate::i18n::format(
+                crate::i18n::current(app),
+                crate::i18n::Text::CannotOpenPrefs,
+                &[&err.to_string()],
+            )),
+        ),
+    }
+}
+
+/// Re-title the preferences window after the language changes.
+pub fn retitle(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(PREFS_LABEL) {
+        let lang = crate::i18n::current(app);
+        let _ = window.set_title(crate::i18n::text(lang, crate::i18n::Text::PrefsTitle));
     }
 }
 
