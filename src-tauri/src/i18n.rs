@@ -136,11 +136,11 @@ pub fn text(lang: Lang, key: Text) -> &'static str {
         (MenuPrefs, Fi) => "Asetukset…",
         (MenuPrefs, Es) => "Preferencias…",
 
-        (MenuQuit, ZhHans) => "退出 zrop",
-        (MenuQuit, ZhHant) => "結束 zrop",
-        (MenuQuit, En) => "Quit zrop",
-        (MenuQuit, Fi) => "Lopeta zrop",
-        (MenuQuit, Es) => "Salir de zrop",
+        (MenuQuit, ZhHans) => "退出",
+        (MenuQuit, ZhHant) => "結束",
+        (MenuQuit, En) => "Quit",
+        (MenuQuit, Fi) => "Lopeta",
+        (MenuQuit, Es) => "Salir",
 
         (PrefsTitle, ZhHans) => "首选项",
         (PrefsTitle, ZhHant) => "偏好設定",
