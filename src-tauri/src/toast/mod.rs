@@ -99,6 +99,9 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
 
     #[cfg(target_os = "macos")]
     macos::float(&window)?;
+    // Elsewhere always-on-top is enough; the window shows on `toast_ready`.
+    #[cfg(not(target_os = "macos"))]
+    drop(window);
     Ok(())
 }
 
@@ -129,14 +132,34 @@ pub fn toast_reveal(window: WebviewWindow, state: tauri::State<'_, Current>) -> 
         Some(Notice::Saved { path, .. }) => PathBuf::from(path),
         _ => return Err("nothing to reveal".into()),
     };
-    #[cfg(target_os = "macos")]
-    std::process::Command::new("open")
-        .arg("-R")
-        .arg(&path)
-        .spawn()
-        .map_err(|e| format!("cannot open Finder: {e}"))?;
+    reveal(&path).map_err(|e| format!("cannot show the file: {e}"))?;
     let _ = window.destroy();
     Ok(())
+}
+
+/// Show `path` in the system file manager, selected where possible.
+fn reveal(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut c = std::process::Command::new("open");
+        c.arg("-R").arg(path);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut c = std::process::Command::new("explorer");
+        c.arg(format!("/select,{}", path.display()));
+        c
+    };
+    // There is no common "select this file" across Linux file managers;
+    // open the folder instead.
+    #[cfg(target_os = "linux")]
+    let mut command = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(path.parent().unwrap_or(path));
+        c
+    };
+    command.spawn().map(drop)
 }
 
 /// Open System Settings at Privacy & Security › Files and Folders, where

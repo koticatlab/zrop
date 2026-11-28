@@ -65,4 +65,13 @@ mod tests {
         );
         assert_eq!(region().to_string(), "super+Digit1");
     }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn region_shortcut_is_control_1() {
+        assert_eq!(
+            region(),
+            Shortcut::new(Some(Modifiers::CONTROL), Code::Digit1)
+        );
+    }
 }
