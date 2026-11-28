@@ -14,6 +14,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { initLanguage } from "./i18n";
+import { Loupe } from "./loupe";
 import {
   COLORS,
   WIDTHS,
@@ -150,6 +151,17 @@ let windowRects: Rect[] = [];
 /** The menu bar's height on this screen, in CSS pixels. */
 let topBarHeight = 0;
 
+/** The magnifier beside the cursor; created once the frame is painted. */
+let loupe: Loupe | null = null;
+
+/** Show the magnifier at `p` while choosing what to capture (nothing
+ *  selected yet, or dragging an area); hide it otherwise. */
+function updateLoupe(p: Point | null): void {
+  if (!loupe) return;
+  if (!p || done || selected || locked) loupe.hide();
+  else loupe.show(p);
+}
+
 /** What a click at `p` would pick: the whole screen over its menu bar,
  *  else the frontmost window there, else nothing. */
 function windowAt(p: Point): Rect | null {
@@ -187,6 +199,7 @@ async function paintFrame(): Promise<void> {
     height: (b - t) * window.innerHeight,
   }));
   topBarHeight = (Number(frame.topBar) || 0) * window.innerHeight;
+  loupe = new Loupe(shot);
   sizeMarks();
   await invoke("region_ready");
 }
@@ -750,11 +763,14 @@ void thisWindow.listen<string>("region-clear", (event) => {
 // before this overlay has received any mouse event.
 void thisWindow.listen<[number, number] | null>("region-pointer", (event) => {
   const at = event.payload;
-  hoverWindow(at ? windowAt({ x: at[0] * window.innerWidth, y: at[1] * window.innerHeight }) : null);
+  const p = at ? { x: at[0] * window.innerWidth, y: at[1] * window.innerHeight } : null;
+  hoverWindow(p ? windowAt(p) : null);
+  updateLoupe(p);
 });
 
 window.addEventListener("pointermove", (e) => {
   if (done) return;
+  updateLoupe(pointOf(e));
   if (moving) {
     const p = pointOf(e);
     const dx = p.x - moving.start.x;
@@ -825,6 +841,7 @@ window.addEventListener("pointerup", (e) => {
       return;
     }
     selected = picked;
+    loupe?.hide();
     draw(picked);
     showToolbar(picked);
     return;
@@ -834,6 +851,7 @@ window.addEventListener("pointerup", (e) => {
     return;
   }
   selected = rect;
+  loupe?.hide();
   draw(rect);
   showToolbar(rect);
 });
