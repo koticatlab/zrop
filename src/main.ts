@@ -162,10 +162,11 @@ let topBarHeight = 0;
 let loupe: Loupe | null = null;
 
 /** Show the magnifier at `p` while choosing what to capture (nothing
- *  selected yet, or dragging an area); hide it otherwise. */
+ *  selected yet, dragging an area, or resizing the selection); hide it
+ *  otherwise. */
 function updateLoupe(p: Point | null): void {
   if (!loupe) return;
-  if (!p || done || selected || locked) loupe.hide();
+  if (!p || done || locked || (selected && !resizing)) loupe.hide();
   else loupe.show(p);
 }
 
@@ -783,6 +784,7 @@ window.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     showEdge(edge);
     resizing = { edge, start: p, original: selected, moved: false };
+    updateLoupe(p);
     document.documentElement.setPointerCapture?.(e.pointerId);
     return;
   }
@@ -922,6 +924,7 @@ window.addEventListener("pointerup", (e) => {
   if (resizing) {
     const { moved, original } = resizing;
     resizing = null;
+    loupe?.hide();
     if (!moved) return;
     // Too small to keep: back to what it was.
     if (!selected || selected.width < MIN_SIZE || selected.height < MIN_SIZE) selected = original;
