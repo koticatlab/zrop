@@ -65,6 +65,48 @@ body {
 }
 
 /* Keep the size label on screen when the selection touches the top edge. */
+/* Handles for resizing the selection: on its corners and edge midpoints,
+   shown once something is selected and until annotating starts. */
+#selection .handle {
+  --half: 4px;
+  position: absolute;
+  display: none;
+  width: calc(2 * var(--half));
+  height: calc(2 * var(--half));
+  box-sizing: border-box;
+  border: 1px solid var(--frame);
+  background: #fff;
+  pointer-events: auto;
+}
+
+body.adjustable #selection .handle {
+  display: block;
+}
+
+#selection .handle[data-edge^="n"] { top: calc(-1 * var(--half)); }
+#selection .handle[data-edge^="s"] { bottom: calc(-1 * var(--half)); }
+#selection .handle[data-edge$="w"] { left: calc(-1 * var(--half)); }
+#selection .handle[data-edge$="e"] { right: calc(-1 * var(--half)); }
+#selection .handle[data-edge="n"],
+#selection .handle[data-edge="s"] { left: calc(50% - var(--half)); }
+#selection .handle[data-edge="w"],
+#selection .handle[data-edge="e"] { top: calc(50% - var(--half)); }
+
+/* A whole-screen selection: keep the handles on screen. */
+#selection.whole .handle[data-edge^="n"] { top: 0; }
+#selection.whole .handle[data-edge^="s"] { bottom: 0; }
+#selection.whole .handle[data-edge$="w"] { left: 0; }
+#selection.whole .handle[data-edge$="e"] { right: 0; }
+
+#selection .handle[data-edge="nw"],
+#selection .handle[data-edge="se"] { cursor: nwse-resize; }
+#selection .handle[data-edge="ne"],
+#selection .handle[data-edge="sw"] { cursor: nesw-resize; }
+#selection .handle[data-edge="n"],
+#selection .handle[data-edge="s"] { cursor: ns-resize; }
+#selection .handle[data-edge="w"],
+#selection .handle[data-edge="e"] { cursor: ew-resize; }
+
 #selection.near-top #size {
   bottom: auto;
   top: calc(var(--frame-width) + 6px);

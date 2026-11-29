@@ -140,6 +140,13 @@ let editing: {
   /** Which existing text annotation is being changed; null for new text. */
   index: number | null;
 } | null = null;
+/** A selection edge or corner being dragged to resize it. */
+let resizing: {
+  edge: string;
+  start: Point;
+  original: Rect;
+  moved: boolean;
+} | null = null;
 /** Whether Rust has pinned the selection to this overlay. */
 let locked = false;
 /** Whether the current press has moved far enough to be a drag. */
@@ -246,6 +253,31 @@ function rectBetween(a: Point, b: Point): Rect {
   return { x, y, width: right - x, height: bottom - y };
 }
 
+/** `original` with the edges named in `edge` ("n", "se", …) moved by
+ *  (dx, dy), kept on screen. Dragging an edge past the opposite one flips
+ *  the selection over. */
+function resized(original: Rect, edge: string, dx: number, dy: number): Rect {
+  let left = original.x;
+  let top = original.y;
+  let right = original.x + original.width;
+  let bottom = original.y + original.height;
+  if (edge.includes("w")) left += dx;
+  if (edge.includes("e")) right += dx;
+  if (edge.includes("n")) top += dy;
+  if (edge.includes("s")) bottom += dy;
+  return rectBetween({ x: left, y: top }, { x: right, y: bottom });
+}
+
+/** Whether the selection can still be resized: not once annotating. */
+function adjustable(): boolean {
+  return selected !== null && !done && !locked && shapes.length === 0 && !editing;
+}
+
+/** Show the resize handles if `on` and the selection can still change. */
+function showHandles(on = selected !== null): void {
+  document.body.classList.toggle("adjustable", on && adjustable());
+}
+
 function inside(rect: Rect, p: Point): boolean {
   return p.x >= rect.x && p.y >= rect.y && p.x <= rect.x + rect.width && p.y <= rect.y + rect.height;
 }
@@ -253,6 +285,7 @@ function inside(rect: Rect, p: Point): boolean {
 function draw(rect: Rect | null): void {
   selectionEl.classList.remove("bare"); // only hovering the menu bar hides the label
   document.body.classList.toggle("selecting", rect !== null);
+  showHandles(rect !== null && rect === selected);
   selectionEl.hidden = rect === null;
   renderMarks();
   if (!rect) return;
@@ -411,6 +444,7 @@ function toggleMenu(toggle: HTMLButtonElement): void {
 function lock(): void {
   if (locked) return;
   locked = true;
+  showHandles();
   void invoke("region_lock");
 }
 
@@ -726,6 +760,15 @@ window.addEventListener("pointerdown", (e) => {
     return;
   }
 
+  // A handle on the selection's edge resizes it.
+  const handle = (e.target as Element).closest<HTMLElement>(".handle");
+  if (handle && selected && adjustable()) {
+    e.preventDefault();
+    resizing = { edge: handle.dataset.edge!, start: p, original: selected, moved: false };
+    document.documentElement.setPointerCapture?.(e.pointerId);
+    return;
+  }
+
   // Pressing on an existing annotation picks it up to move it (with any
   // tool, or none). A text tool click without dragging edits the text.
   if (selected && inside(selected, p)) {
@@ -800,6 +843,21 @@ void thisWindow.listen<[number, number] | null>("region-pointer", (event) => {
 window.addEventListener("pointermove", (e) => {
   if (done) return;
   updateLoupe(pointOf(e));
+  if (resizing) {
+    const p = pointOf(e);
+    const dx = p.x - resizing.start.x;
+    const dy = p.y - resizing.start.y;
+    if (!resizing.moved) {
+      if (Math.hypot(dx, dy) < 1) return;
+      resizing.moved = true;
+      toolbar.hidden = true;
+      closeMenus();
+      showWindow(null); // a resized window is just an area
+    }
+    selected = resized(resizing.original, resizing.edge, dx, dy);
+    draw(selected);
+    return;
+  }
   if (moving) {
     const p = pointOf(e);
     const dx = p.x - moving.start.x;
@@ -840,6 +898,16 @@ window.addEventListener("pointermove", (e) => {
 
 window.addEventListener("pointerup", (e) => {
   if (done || e.button !== 0) return;
+  if (resizing) {
+    const { moved, original } = resizing;
+    resizing = null;
+    if (!moved) return;
+    // Too small to keep: back to what it was.
+    if (!selected || selected.width < MIN_SIZE || selected.height < MIN_SIZE) selected = original;
+    draw(selected);
+    showToolbar(selected);
+    return;
+  }
   if (moving) {
     const { index, moved, before, original } = moving;
     moving = null;
