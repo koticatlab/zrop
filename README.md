@@ -28,7 +28,10 @@ zrop 不联网，不会向外发送任何信息：
 
 - 截图只保存在你选择的位置，或者只放进剪贴板。
 - 没有统计、遥测、崩溃上报，也没有自动更新。
-- 唯一保存的数据是本机的设置文件（快捷键、语言、保存位置），位于 `~/Library/Application Support/com.koticatlab.zrop/`。
+- 只在本机保存少量设置，不含任何截图内容：
+  - 快捷键、语言和保存位置，存在 `~/Library/Application Support/com.koticatlab.zrop/` 的设置文件里；
+  - 标注上次用的颜色和粗细，存在界面所用的系统网页组件（WebKit）的本地存储里，位于 `~/Library/WebKit/com.koticatlab.zrop/`，WebKit 自己的少量内部数据也在这里。
+- 截屏时定格的画面只在内存里，不会写入硬盘缓存。
 
 ## English
 
@@ -54,7 +57,10 @@ zrop never goes online and sends nothing anywhere:
 
 - Screenshots go only to the place you choose, or only to the clipboard.
 - There are no analytics, telemetry, crash reports or automatic updates.
-- The only data it keeps is a local settings file (shortcut, language, save location) in `~/Library/Application Support/com.koticatlab.zrop/`.
+- It keeps a few settings on this Mac only, never any screenshot content:
+  - the shortcut, language and save location, in a settings file in `~/Library/Application Support/com.koticatlab.zrop/`;
+  - the annotation color and width used last, in the local storage of the system web view (WebKit) that draws the interface, in `~/Library/WebKit/com.koticatlab.zrop/`, where WebKit also keeps a little data of its own.
+- The frozen screen shown while capturing stays in memory and is never written to a disk cache.
 
 ## Development
 
