@@ -328,8 +328,23 @@ function draw(rect: Rect | null): void {
   );
 
   // Show the size the saved image will have, in physical pixels.
-  const scale = frame ? frame.width / window.innerWidth : window.devicePixelRatio;
-  sizeEl.textContent = `${Math.round(rect.width * scale)} × ${Math.round(rect.height * scale)}`;
+  const [width, height] = pixelSize(rect);
+  sizeEl.textContent = `${width} × ${height}`;
+}
+
+/** The size in physical pixels of the image `rect` exports: each axis
+ *  rounded as Rust crops it (`region::to_pixels`), start down and end up,
+ *  kept within the frame. */
+function pixelSize(rect: Rect): [number, number] {
+  const axis = (start: number, length: number, pixels: number, view: number): number => {
+    const scale = pixels / view;
+    const clamp = (v: number) => Math.min(pixels, Math.max(0, v));
+    return Math.max(0, clamp(Math.ceil((start + length) * scale)) - clamp(Math.floor(start * scale)));
+  };
+  const dpr = window.devicePixelRatio || 1;
+  const fw = frame?.width ?? Math.round(window.innerWidth * dpr);
+  const fh = frame?.height ?? Math.round(window.innerHeight * dpr);
+  return [axis(rect.x, rect.width, fw, window.innerWidth), axis(rect.y, rect.height, fh, window.innerHeight)];
 }
 
 /** Put the toolbar under the selection's right edge, or wherever it fits. */
