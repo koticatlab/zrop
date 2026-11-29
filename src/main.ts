@@ -876,7 +876,6 @@ window.addEventListener("pointermove", (e) => {
       resizing.moved = true;
       toolbar.hidden = true;
       closeMenus();
-      showWindow(null); // a resized window is just an area
     }
     selected = resized(resizing.original, resizing.edge, dx, dy);
     draw(selected);
@@ -929,8 +928,12 @@ window.addEventListener("pointerup", (e) => {
     resizing = null;
     loupe?.hide();
     if (!moved) return;
-    // Too small to keep: back to what it was.
-    if (!selected || selected.width < MIN_SIZE || selected.height < MIN_SIZE) selected = original;
+    if (!selected || selected.width < MIN_SIZE || selected.height < MIN_SIZE) {
+      // Too small to keep: back to what it was, a picked window included.
+      selected = original;
+    } else {
+      showWindow(null); // a resized window is just an area
+    }
     draw(selected);
     showToolbar(selected);
     return;
