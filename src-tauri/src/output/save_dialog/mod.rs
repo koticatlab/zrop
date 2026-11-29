@@ -30,7 +30,7 @@ pub fn save_as(
     image: &RgbaImage,
     screen: Bounds,
 ) -> Result<Option<PathBuf>, SaveError> {
-    let mut prefs = settings::load(app);
+    let prefs = settings::load(app);
     let start_dir = starting_dir(prefs.save_dir.as_deref(), prefs.last_save_dir.as_deref());
     let file_name = format!("zrop-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S"));
 
@@ -49,8 +49,10 @@ pub fn save_as(
     })?;
 
     if let Some(dir) = path.parent() {
-        prefs.last_save_dir = Some(dir.to_path_buf());
-        if let Err(err) = settings::store(app, &prefs) {
+        let dir = dir.to_path_buf();
+        // Only this field: the settings may have changed while the panel
+        // was open.
+        if let Err(err) = settings::update(app, |s| s.last_save_dir = Some(dir)) {
             eprintln!("zrop: cannot remember the save folder: {err}");
         }
     }
