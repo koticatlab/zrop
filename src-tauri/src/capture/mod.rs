@@ -85,17 +85,22 @@ pub fn app_windows() -> Vec<WindowRect> {
 /// What the screen would show in `rect` (monitor units) with every window
 /// above window `id` taken away: the window itself and what lies under it,
 /// at the screen's physical resolution. Used to capture a window that other
-/// windows partly cover. `None` where this is not available (only macOS
-/// does it for now); the caller then keeps the frozen frame as it is.
-pub fn window_and_below(id: u32, rect: WindowRect) -> Option<RgbaImage> {
+/// windows partly cover.
+///
+/// `Ok(None)` where this is not available (only macOS does it for now):
+/// the caller then keeps the frozen frame as it is. `Err` when it is
+/// available but failed, so the window cannot be shown uncovered.
+pub fn window_and_below(id: u32, rect: WindowRect) -> Result<Option<RgbaImage>, String> {
     #[cfg(target_os = "macos")]
     {
         macos::window_and_below(id, rect)
+            .map(Some)
+            .ok_or_else(|| format!("cannot capture window {id}"))
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (id, rect);
-        None
+        Ok(None)
     }
 }
 
