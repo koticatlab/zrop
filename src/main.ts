@@ -273,9 +273,26 @@ function adjustable(): boolean {
   return selected !== null && !done && !locked && shapes.length === 0 && !editing;
 }
 
-/** Show the resize handles if `on` and the selection can still change. */
-function showHandles(on = selected !== null): void {
-  document.body.classList.toggle("adjustable", on && adjustable());
+/** How near the selection's edge (CSS px) a press resizes it. */
+const EDGE_REACH = 6;
+
+/** Which edges of the selection `p` is near ("n", "se", …), or null. */
+function edgeAt(p: Point): string | null {
+  if (!selected || !adjustable()) return null;
+  const { x, y, width, height } = selected;
+  const right = x + width;
+  const bottom = y + height;
+  if (p.x < x - EDGE_REACH || p.x > right + EDGE_REACH) return null;
+  if (p.y < y - EDGE_REACH || p.y > bottom + EDGE_REACH) return null;
+  const vertical = Math.abs(p.y - y) <= EDGE_REACH ? "n" : Math.abs(p.y - bottom) <= EDGE_REACH ? "s" : "";
+  const horizontal = Math.abs(p.x - x) <= EDGE_REACH ? "w" : Math.abs(p.x - right) <= EDGE_REACH ? "e" : "";
+  return vertical + horizontal || null;
+}
+
+/** Show the resize cursor for edge `edge`, or none. */
+function showEdge(edge: string | null): void {
+  if (edge) document.body.dataset.edge = edge;
+  else delete document.body.dataset.edge;
 }
 
 function inside(rect: Rect, p: Point): boolean {
@@ -285,7 +302,6 @@ function inside(rect: Rect, p: Point): boolean {
 function draw(rect: Rect | null): void {
   selectionEl.classList.remove("bare"); // only hovering the menu bar hides the label
   document.body.classList.toggle("selecting", rect !== null);
-  showHandles(rect !== null && rect === selected);
   selectionEl.hidden = rect === null;
   renderMarks();
   if (!rect) return;
@@ -327,6 +343,7 @@ function showToolbar(rect: Rect): void {
 
 function clearSelection(): void {
   showWindow(null);
+  showEdge(null);
   anchor = null;
   selected = null;
   toolbar.hidden = true;
@@ -444,7 +461,7 @@ function toggleMenu(toggle: HTMLButtonElement): void {
 function lock(): void {
   if (locked) return;
   locked = true;
-  showHandles();
+  showEdge(null);
   void invoke("region_lock");
 }
 
@@ -760,11 +777,12 @@ window.addEventListener("pointerdown", (e) => {
     return;
   }
 
-  // A handle on the selection's edge resizes it.
-  const handle = (e.target as Element).closest<HTMLElement>(".handle");
-  if (handle && selected && adjustable()) {
+  // A press near the selection's edge resizes it.
+  const edge = edgeAt(p);
+  if (edge && selected) {
     e.preventDefault();
-    resizing = { edge: handle.dataset.edge!, start: p, original: selected, moved: false };
+    showEdge(edge);
+    resizing = { edge, start: p, original: selected, moved: false };
     document.documentElement.setPointerCapture?.(e.pointerId);
     return;
   }
@@ -811,6 +829,7 @@ window.addEventListener("pointerdown", (e) => {
   // drag (select an area); which one is known once the pointer moves.
   // Either way it replaces the current selection.
   selected = null;
+  showEdge(null);
   toolbar.hidden = true;
   anchor = p;
   dragging = false;
@@ -869,9 +888,11 @@ window.addEventListener("pointermove", (e) => {
     renderMarks();
     return;
   }
-  // Show that an annotation under the pointer can be moved.
+  // Show that an annotation under the pointer can be moved, or that the
+  // selection's edge can be dragged.
   if (selected && !anchor && !draft && !editing) {
     document.body.classList.toggle("over-shape", shapeAt(pointOf(e)) !== null);
+    showEdge(edgeAt(pointOf(e)));
   }
   if (draft) {
     const p = pointOf(e);
