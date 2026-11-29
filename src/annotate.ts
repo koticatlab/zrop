@@ -333,15 +333,21 @@ function minBlurCell(width: number): number {
   return Math.round(width * 2.5 + 1); // 6, 11, 16 for the three widths
 }
 
-/** At most this many cells across the shorter side of a blur area. */
-const MAX_CELLS_ACROSS = 3;
+/** At most this many cells across the shorter side of a blur area, for
+ *  each width setting: 3 for light (already too coarse for any glyph or
+ *  shape inside to survive), 2 for medium, 1 for heavy. */
+function maxCellsAcross(width: number): number {
+  return Math.max(1, Math.min(3, Math.round(4 - width / 2))); // 3, 2, 1
+}
 
 /** Blur cell size (CSS px) for a w × h area. A fixed size is not enough:
  *  a big glyph spans many fixed cells and stays readable. Tying the cell to
- *  the area means its shorter side is never more than three cells, which
- *  is too coarse for any glyph or shape inside to survive, at any size. */
+ *  the area means its shorter side is never more than three cells, even at
+ *  the lightest setting, which nothing inside survives at any size. The
+ *  stronger settings use fewer, larger cells, so all three differ on an
+ *  area of any size. */
 export function blurCell(width: number, w: number, h: number): number {
-  return Math.max(minBlurCell(width), Math.min(w, h) / MAX_CELLS_ACROSS);
+  return Math.max(minBlurCell(width), Math.min(w, h) / maxCellsAcross(width));
 }
 
 let scratchA: HTMLCanvasElement | null = null;
