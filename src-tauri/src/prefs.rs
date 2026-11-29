@@ -85,15 +85,16 @@ pub fn prefs_get(app: AppHandle) -> Prefs {
 /// main thread, which the folder panel needs. Cancelling changes nothing.
 #[tauri::command]
 pub async fn prefs_choose_save_dir(app: AppHandle) -> Prefs {
-    let mut settings = crate::settings::load(&app);
+    let settings = crate::settings::load(&app);
     let start = settings
         .save_dir
         .clone()
         .or_else(|| settings.last_save_dir.clone())
         .or_else(dirs::download_dir);
     if let Some(dir) = crate::output::save_dialog::choose_folder(&app, start) {
-        settings.save_dir = Some(dir);
-        if let Err(err) = crate::settings::store(&app, &settings) {
+        // Only this field: the settings may have changed while the panel
+        // was open.
+        if let Err(err) = crate::settings::update(&app, |s| s.save_dir = Some(dir)) {
             eprintln!("zrop: cannot save the save folder: {err}");
         }
     }
@@ -107,9 +108,7 @@ pub async fn prefs_choose_save_dir(app: AppHandle) -> Prefs {
 /// Go back to opening the save panel in the last folder used.
 #[tauri::command]
 pub fn prefs_reset_save_dir(app: AppHandle) -> Prefs {
-    let mut settings = crate::settings::load(&app);
-    settings.save_dir = None;
-    if let Err(err) = crate::settings::store(&app, &settings) {
+    if let Err(err) = crate::settings::update(&app, |s| s.save_dir = None) {
         eprintln!("zrop: cannot save the save folder: {err}");
     }
     snapshot(&app)

@@ -45,9 +45,24 @@ pub fn load(app: &AppHandle) -> Settings {
     file(app).map(|path| read(&path)).unwrap_or_default()
 }
 
-pub fn store(app: &AppHandle, settings: &Settings) -> Result<(), String> {
+/// Change the settings with `change`, and save them. Every change goes
+/// through here, one at a time: it reads the file afresh, so a field set
+/// elsewhere since (a language picked while the save panel was open, say)
+/// is kept rather than overwritten by an older copy, and `change` only
+/// touches its own fields.
+pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
     let path = file(app).ok_or("cannot locate the config folder")?;
-    write(&path, settings)
+    update_at(&path, change)
+}
+
+/// Serialises read-change-write within zrop.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn update_at(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = read(path);
+    change(&mut settings);
+    write(path, &settings)
 }
 
 fn read(path: &Path) -> Settings {
@@ -63,7 +78,15 @@ fn write(path: &Path, settings: &Settings) -> Result<(), String> {
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
     let json = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    // Write a temporary file and rename it over the old one, so the file is
+    // always either the old settings or the new, never half written.
+    let temp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&temp, json)
+        .and_then(|()| std::fs::rename(&temp, path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&temp);
+            format!("cannot write {}: {e}", path.display())
+        })
 }
 
 #[cfg(test)]
@@ -101,6 +124,51 @@ mod tests {
 
         std::fs::write(&path, b"not json").unwrap();
         assert_eq!(read(&path), Settings::default());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_update_keeps_fields_changed_since_another_began() {
+        let dir = std::env::temp_dir().join(format!("zrop-update-{}", std::process::id()));
+        let path = dir.join(FILE_NAME);
+        // The save panel opens, reading the folders...
+        update_at(&path, |s| s.save_dir = Some(PathBuf::from("/tmp/fixed"))).unwrap();
+        let before_panel = read(&path);
+        // ...the language is changed in Preferences meanwhile...
+        update_at(&path, |s| s.language = Some("fi".into())).unwrap();
+        // ...and the panel then records its folder.
+        update_at(&path, |s| {
+            s.last_save_dir = Some(PathBuf::from("/tmp/shots"))
+        })
+        .unwrap();
+        let after = read(&path);
+        assert_eq!(after.language.as_deref(), Some("fi"));
+        assert_eq!(after.save_dir, before_panel.save_dir);
+        assert_eq!(after.last_save_dir, Some(PathBuf::from("/tmp/shots")));
+
+        // Writers on several threads: every change lands, the file stays
+        // whole JSON, and no temporary file is left.
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    update_at(&path, |s| {
+                        let mut seen = s.language.clone().unwrap_or_default();
+                        seen.push_str(&i.to_string());
+                        s.language = Some(seen);
+                    })
+                    .unwrap();
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let language = read(&path).language.unwrap();
+        for i in 0..8 {
+            assert!(language.contains(&i.to_string()), "{language}");
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

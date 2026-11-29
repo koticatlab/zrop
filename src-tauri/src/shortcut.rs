@@ -159,9 +159,7 @@ pub fn set(app: &AppHandle, shortcut: Option<Shortcut>) -> Result<Bindings, Reje
     }
     *app.state::<State>().bindings.lock().unwrap() = new;
 
-    let mut prefs = settings::load(app);
-    prefs.shortcuts = Some(new.to_settings());
-    if let Err(err) = settings::store(app, &prefs) {
+    if let Err(err) = settings::update(app, |s| s.shortcuts = Some(new.to_settings())) {
         eprintln!("zrop: cannot save the shortcut: {err}");
     }
     crate::refresh_tray_menu(app);

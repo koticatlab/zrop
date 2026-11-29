@@ -268,9 +268,7 @@ pub fn prefs_set_language(app: AppHandle, language: Option<String>) -> Result<La
     {
         return Err(format!("unknown language {code}"));
     }
-    let mut prefs = crate::settings::load(&app);
-    prefs.language = language;
-    crate::settings::store(&app, &prefs)?;
+    crate::settings::update(&app, |s| s.language = language)?;
     crate::refresh_tray_menu(&app);
     crate::prefs::retitle(&app);
     crate::about::retitle(&app);
