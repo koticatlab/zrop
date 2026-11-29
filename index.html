@@ -12,7 +12,12 @@
     <!-- Capture overlay: the frozen screen, a dim layer, the selection, its annotations and the toolbar. -->
     <canvas id="shot"></canvas>
     <div id="dim"></div>
-    <div id="selection" hidden><span id="size"></span></div>
+    <div id="selection" hidden>
+      <span id="size"></span>
+      <div class="handle" data-edge="nw"></div><div class="handle" data-edge="n"></div><div class="handle" data-edge="ne"></div>
+      <div class="handle" data-edge="w"></div><div class="handle" data-edge="e"></div>
+      <div class="handle" data-edge="sw"></div><div class="handle" data-edge="s"></div><div class="handle" data-edge="se"></div>
+    </div>
     <canvas id="marks"></canvas>
     <div id="toolbar" role="toolbar" data-i18n-aria="toolbar" hidden>
       <div class="group" id="tools" data-i18n-aria="tools">
