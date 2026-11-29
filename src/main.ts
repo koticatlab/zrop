@@ -183,15 +183,43 @@ function isWholeScreen(rect: Rect): boolean {
   return rect.width >= window.innerWidth && rect.height >= window.innerHeight;
 }
 
-async function paintFrame(): Promise<void> {
-  frame = await invoke<FrameInfo>("region_frame");
-  const response = await fetch(`${FRAME_BASE}/${frame.index}`);
+/** How many times the frame has been fetched, so a fetch is never cached. */
+let frameVersion = 0;
+
+/** Fetch this screen's frozen frame from Rust and draw it. */
+async function loadShot(info: FrameInfo): Promise<void> {
+  const response = await fetch(`${FRAME_BASE}/${info.index}?v=${frameVersion++}`);
   if (!response.ok) throw new Error(`frame: HTTP ${response.status}`);
   const pixels = new Uint8ClampedArray(await response.arrayBuffer());
+  shot.width = info.width;
+  shot.height = info.height;
+  shot.getContext("2d")!.putImageData(new ImageData(pixels, info.width, info.height), 0, 0);
+}
 
-  shot.width = frame.width;
-  shot.height = frame.height;
-  shot.getContext("2d")!.putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
+/** Whether the frame shows a picked window drawn in by Rust. */
+let windowShown = false;
+/** Picks run one after another, so the frame shown is the last pick's. */
+let windowPicks: Promise<void> = Promise.resolve();
+
+/** Tell Rust which window is picked (`rect`, one of `windowRects`), or
+ *  that none is. A picked window is drawn whole, without the windows that
+ *  covered part of it, so the frame is fetched again whenever that
+ *  changes. */
+function showWindow(rect: Rect | null): void {
+  const index = rect ? windowRects.indexOf(rect) : -1;
+  windowPicks = windowPicks
+    .then(async () => {
+      const shown = await invoke<boolean>("region_window", { index: index >= 0 ? index : null });
+      const changed = shown || windowShown;
+      windowShown = shown;
+      if (changed && frame && !done) await loadShot(frame);
+    })
+    .catch((err) => console.error("zrop overlay:", err));
+}
+
+async function paintFrame(): Promise<void> {
+  frame = await invoke<FrameInfo>("region_frame");
+  await loadShot(frame);
   windowRects = frame.windows.map(([l, t, r, b]) => ({
     x: l * window.innerWidth,
     y: t * window.innerHeight,
@@ -265,6 +293,7 @@ function showToolbar(rect: Rect): void {
 }
 
 function clearSelection(): void {
+  showWindow(null);
   anchor = null;
   selected = null;
   toolbar.hidden = true;
@@ -841,6 +870,7 @@ window.addEventListener("pointerup", (e) => {
       return;
     }
     selected = picked;
+    showWindow(picked);
     loupe?.hide();
     draw(picked);
     showToolbar(picked);
@@ -851,6 +881,7 @@ window.addEventListener("pointerup", (e) => {
     return;
   }
   selected = rect;
+  showWindow(null);
   loupe?.hide();
   draw(rect);
   showToolbar(rect);

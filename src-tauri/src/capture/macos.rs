@@ -33,6 +33,52 @@ pub fn menu_bars() -> Vec<super::WindowRect> {
         .collect()
 }
 
+/// What the screen shows in `rect` (points) with every window above window
+/// `id` left out: that window and everything below it, at the display's
+/// backing resolution. CGWindowListCreateImage is deprecated in favour of
+/// ScreenCaptureKit, but it is what the frames are taken with too (xcap).
+#[allow(deprecated)]
+pub fn window_and_below(id: u32, rect: super::WindowRect) -> Option<image::RgbaImage> {
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::{
+        CGDataProvider, CGImage, CGWindowImageOption, CGWindowListCreateImage, CGWindowListOption,
+    };
+
+    let bounds = CGRect {
+        origin: CGPoint {
+            x: rect.x,
+            y: rect.y,
+        },
+        size: CGSize {
+            width: rect.width,
+            height: rect.height,
+        },
+    };
+    let image = CGWindowListCreateImage(
+        bounds,
+        CGWindowListOption::OptionOnScreenBelowWindow | CGWindowListOption::OptionIncludingWindow,
+        id,
+        CGWindowImageOption::BestResolution,
+    )?;
+    let width = CGImage::width(Some(&image));
+    let height = CGImage::height(Some(&image));
+    let stride = CGImage::bytes_per_row(Some(&image));
+    let provider = CGImage::data_provider(Some(&image))?;
+    let data = CGDataProvider::data(Some(&provider))?.to_vec();
+    if width == 0 || height == 0 || stride < width * 4 {
+        return None;
+    }
+    // BGRA rows, possibly padded at the end.
+    let mut rgba = Vec::with_capacity(width * height * 4);
+    for row in data.chunks_exact(stride).take(height) {
+        rgba.extend_from_slice(&row[..width * 4]);
+    }
+    for px in rgba.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    image::RgbaImage::from_raw(width as u32, height as u32, rgba)
+}
+
 struct OnScreen {
     layer: i32,
     pid: i32,
@@ -47,7 +93,7 @@ fn on_screen() -> Vec<OnScreen> {
     use objc2_core_foundation::{CFDictionary, CFNumber, CFNumberType, CFString, CGRect};
     use objc2_core_graphics::{
         CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
-        kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
+        kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
     };
 
     /// The value for `key`, or null.
@@ -83,6 +129,7 @@ fn on_screen() -> Vec<OnScreen> {
             let Some(dict) = dict.as_ref() else { continue };
             let layer: i32 = number(dict, kCGWindowLayer, CFNumberType::IntType).unwrap_or(-1);
             let pid: i32 = number(dict, kCGWindowOwnerPID, CFNumberType::IntType).unwrap_or(0);
+            let id: u32 = number(dict, kCGWindowNumber, CFNumberType::IntType).unwrap_or(0);
             let alpha: f64 = number(dict, kCGWindowAlpha, CFNumberType::DoubleType).unwrap_or(1.0);
             let bounds = get(dict, kCGWindowBounds) as *const CFDictionary;
             let mut rect = CGRect::default();
@@ -96,6 +143,7 @@ fn on_screen() -> Vec<OnScreen> {
                 pid,
                 alpha,
                 rect: super::WindowRect {
+                    id,
                     x: rect.origin.x,
                     y: rect.origin.y,
                     width: rect.size.width,

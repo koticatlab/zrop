@@ -44,6 +44,7 @@ pub fn run() {
             region::region_claim,
             region::region_lock,
             region::region_pixel_rect,
+            region::region_window,
             region::region_set_layer,
             region::region_finish,
             region::region_cancel,
