@@ -39,8 +39,11 @@ main {
   text-align: center;
 }
 
+/* Rounded the way macOS rounds app icons in the Dock: the icon itself is
+   full-bleed and leaves the rounding to the system. */
 #icon {
   margin-bottom: 6px;
+  border-radius: 22.5%;
 }
 
 h1 {

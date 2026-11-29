@@ -49,6 +49,7 @@ pub fn run() {
             region::region_finish,
             region::region_cancel,
             about::app_about,
+            about::app_open_about,
             prefs::prefs_get,
             i18n::app_language,
             i18n::prefs_set_language,
