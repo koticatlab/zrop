@@ -690,17 +690,32 @@ pub fn region_window(
         }
         return Ok(false);
     };
+    pick_window(session, frame_index, index, capture::window_and_below)
+}
+
+/// Draw window `index` of overlay `frame_index`'s window list into its
+/// frame without the windows covering it, using `capture` to get the
+/// window and what lies below it. `Ok(false)` leaves the frame as frozen
+/// where that is not available; an error means the window was not shown
+/// (the frame is left as frozen too), and the page must not export.
+fn pick_window(
+    session: &mut Session,
+    frame_index: usize,
+    index: usize,
+    capture: impl FnOnce(u32, capture::WindowRect) -> Result<Option<RgbaImage>, String>,
+) -> Result<bool, String> {
     unpatch(session);
-    let frame = &session.frames[frame_index];
-    let Some(&(source, _)) = windows_on_indexed(frame, &session.windows).get(index) else {
-        return Ok(false);
-    };
-    let Some((clipped, [x, y, width, height])) = window_in_frame(frame, &session.windows[source])
-    else {
-        return Ok(false);
-    };
-    let Some(mut shown) = capture::window_and_below(clipped.id, clipped) else {
-        return Ok(false); // keep the frame as frozen
+    let frame = session
+        .frames
+        .get(frame_index)
+        .ok_or("no such screen in this capture")?;
+    let &(source, _) = windows_on_indexed(frame, &session.windows)
+        .get(index)
+        .ok_or("no such window on this screen")?;
+    let (clipped, [x, y, width, height]) = window_in_frame(frame, &session.windows[source])
+        .ok_or("the window is not on this screen")?;
+    let Some(mut shown) = capture(clipped.id, clipped)? else {
+        return Ok(false); // not available here: keep the frame as frozen
     };
     if shown.dimensions() != (width, height) {
         shown =
@@ -1120,6 +1135,66 @@ mod tests {
         unpatch(&mut session);
         assert!(session.patch.is_none());
         assert_eq!(session.frames[0].image.get_pixel(10, 300).0, [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_failed_window_capture_is_an_error_and_leaves_the_frame_frozen() {
+        use capture::WindowRect;
+        let frozen = image::Rgba([10, 20, 30, 255]);
+        let mut session = Session {
+            id: 5,
+            frames: vec![Frame {
+                image: RgbaImage::from_pixel(200, 100, frozen),
+                x: 0,
+                y: 0,
+                width: 100,
+                height: 50,
+            }],
+            windows: vec![WindowRect {
+                id: 9,
+                x: 10.0,
+                y: 10.0,
+                width: 40.0,
+                height: 20.0,
+            }],
+            menu_bars: Vec::new(),
+            cursor_index: 0,
+            previous_app: None,
+            locked_by: None,
+            layer: None,
+            patch: None,
+        };
+        let untouched =
+            |s: &Session| s.patch.is_none() && s.frames[0].image.pixels().all(|p| *p == frozen);
+
+        // The native capture returns nothing (macOS: CGWindowListCreateImage
+        // gave no image): an error, not "nothing picked".
+        let err = pick_window(&mut session, 0, 0, |_, _| {
+            Err("cannot capture window 9".into())
+        });
+        assert!(err.is_err());
+        assert!(untouched(&session));
+
+        // A window index the screen does not have: an error too.
+        assert!(pick_window(&mut session, 0, 3, |_, _| unreachable!()).is_err());
+        assert!(untouched(&session));
+
+        // Not available on this platform: the frozen frame stays, no error.
+        assert_eq!(pick_window(&mut session, 0, 0, |_, _| Ok(None)), Ok(false));
+        assert!(untouched(&session));
+
+        // Captured: drawn at the window's pixels (2x), and the frame is back
+        // to frozen once un-picked.
+        let red = image::Rgba([255, 0, 0, 255]);
+        let picked = pick_window(&mut session, 0, 0, |id, rect| {
+            assert_eq!((id, rect.width), (9, 40.0));
+            Ok(Some(RgbaImage::from_pixel(80, 40, red)))
+        });
+        assert_eq!(picked, Ok(true));
+        assert_eq!(*session.frames[0].image.get_pixel(20, 20), red);
+        assert_eq!(*session.frames[0].image.get_pixel(5, 5), frozen);
+        unpatch(&mut session);
+        assert!(untouched(&session));
     }
 
     #[test]
