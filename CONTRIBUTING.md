@@ -36,7 +36,7 @@ The tray icon is `src-tauri/icons/tray-template.png`: the approved 36 × 36 px t
 
 ## App icon
 
-The app icon (Dock, Finder, the .dmg) comes from `src-tauri/icons/source/app-icon.png` (1254 × 1254, from ZROP-37). Regenerate every size with `npx tauri icon src-tauri/icons/source/app-icon.png`, then delete the `android/` and `ios/` folders it also writes; this app has no mobile targets.
+The app icon (Dock, Finder, the .dmg) is full-bleed: recent macOS rounds every app icon itself, and artwork with its own rounded corners leaves the system's backing showing at the corners. `python3 scripts/make-app-icon.py` turns the artwork (`src-tauri/icons/source/app-icon-art.png`, from ZROP-37) into `app-icon.png`; then `npx tauri icon src-tauri/icons/source/app-icon.png` writes every size. Delete the `android/` and `ios/` folders it also writes.
 
 ## Before a PR
 
