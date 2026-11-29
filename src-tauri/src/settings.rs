@@ -55,14 +55,37 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<(),
     update_at(&path, change)
 }
 
-/// Serialises read-change-write within zrop.
+/// Serialises read-change-write between threads of this process.
 static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn update_at(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    // And between processes (two copies of zrop, or an older one still
+    // running): an exclusive lock on a file beside the settings, held until
+    // the new settings are in place. The system drops it if zrop dies.
+    let _locked = lock_file(path)?;
     let mut settings = read(path);
     change(&mut settings);
     write(path, &settings)
+}
+
+/// Open and exclusively lock `<settings>.lock`, waiting for any other
+/// holder. The lock lasts as long as the returned file is open.
+fn lock_file(path: &Path) -> Result<std::fs::File, String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    let lock_path = path.with_extension("json.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|e| format!("cannot open {}: {e}", lock_path.display()))?;
+    file.lock()
+        .map_err(|e| format!("cannot lock {}: {e}", lock_path.display()))?;
+    Ok(file)
 }
 
 fn read(path: &Path) -> Settings {
@@ -168,7 +191,64 @@ mod tests {
         for i in 0..8 {
             assert!(language.contains(&i.to_string()), "{language}");
         }
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "temporary files left: {left:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Run by `updates_from_two_processes_both_land` in a child process:
+    /// change one field of the settings at `ZROP_SETTINGS_CHILD`, pausing
+    /// between reading and writing so the two children overlap.
+    #[test]
+    #[ignore = "run as a child process by updates_from_two_processes_both_land"]
+    fn settings_child_writer() {
+        let Some(path) = std::env::var_os("ZROP_SETTINGS_CHILD") else {
+            return;
+        };
+        let field = std::env::var("ZROP_SETTINGS_FIELD").unwrap();
+        update_at(Path::new(&path), |s| {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            match field.as_str() {
+                "language" => s.language = Some("fi".into()),
+                _ => s.save_dir = Some(PathBuf::from("/tmp/example")),
+            }
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn updates_from_two_processes_both_land() {
+        let dir = std::env::temp_dir().join(format!("zrop-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join(FILE_NAME);
+        let exe = std::env::current_exe().unwrap();
+        let children: Vec<_> = ["language", "save_dir"]
+            .into_iter()
+            .map(|field| {
+                std::process::Command::new(&exe)
+                    .args([
+                        "--exact",
+                        "settings::tests::settings_child_writer",
+                        "--ignored",
+                        "--test-threads=1",
+                    ])
+                    .env("ZROP_SETTINGS_CHILD", &path)
+                    .env("ZROP_SETTINGS_FIELD", field)
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for mut child in children {
+            assert!(child.wait().unwrap().success());
+        }
+        let settings = read(&path);
+        assert_eq!(settings.language.as_deref(), Some("fi"));
+        assert_eq!(settings.save_dir, Some(PathBuf::from("/tmp/example")));
         let _ = std::fs::remove_dir_all(dir);
     }
 }
