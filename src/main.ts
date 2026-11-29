@@ -220,7 +220,7 @@ function showWindow(rect: Rect | null): void {
       const shown = await invoke<boolean>("region_window", { index: index >= 0 ? index : null });
       const changed = shown || windowShown;
       windowShown = shown;
-      if (changed && frame && !done) await loadShot(frame);
+      if (changed && frame) await loadShot(frame);
     })
     .catch((err) => console.error("zrop overlay:", err));
 }
@@ -743,6 +743,9 @@ async function finish(action: Action): Promise<void> {
   commitText(); // keep text that is still being typed
   done = true;
   try {
+    // A window picked just before must be in the frame, and drawn in the
+    // shot the annotations read, before anything is exported.
+    await windowPicks;
     await uploadLayer(selected);
     await invoke("region_finish", { selection: selectionPayload(selected), action });
   } catch (err) {
