@@ -24,12 +24,15 @@ impl Panel {
         title: &str,
         on_created: impl FnOnce(&WebviewWindow),
     ) -> tauri::Result<()> {
-        let position = capture::monitor_at_cursor()
-            .map(|m| centred_on(&m, self.width, self.height, capture::BOUNDS_ARE_PHYSICAL));
+        let screen = capture::monitor_at_cursor();
         if let Some(window) = app.get_webview_window(self.label) {
             let _ = window.unminimize();
-            if let Some(position) = position {
-                let _ = window.set_position(position);
+            // Centre by the window's real size: its page may have resized it.
+            if let Some(m) = &screen
+                && let Some((width, height)) = logical_outer_size(&window)
+            {
+                let _ =
+                    window.set_position(centred_on(m, width, height, capture::BOUNDS_ARE_PHYSICAL));
             }
             let _ = window.show();
             let _ = window.set_focus();
@@ -46,11 +49,14 @@ impl Panel {
             .build()?;
         on_created(&window);
         // Built hidden, placed, then shown, so it never flashes on the main
-        // screen first. Size again after moving, so a screen with another
-        // scale gets the right size.
-        match position {
-            Some(position) => {
-                window.set_position(position)?;
+        // screen first. Centred by its real outer size (title bar included),
+        // then sized again after moving, so a screen with another scale
+        // gets the right size.
+        match &screen {
+            Some(m) => {
+                let (width, height) =
+                    logical_outer_size(&window).unwrap_or((self.width, self.height));
+                window.set_position(centred_on(m, width, height, capture::BOUNDS_ARE_PHYSICAL))?;
                 window.set_size(tauri::LogicalSize::new(self.width, self.height))?;
             }
             None => window.center()?,
@@ -59,6 +65,13 @@ impl Panel {
         window.set_focus()?;
         Ok(())
     }
+}
+
+/// The window's whole size (title bar included) in logical units.
+fn logical_outer_size(window: &WebviewWindow) -> Option<(f64, f64)> {
+    let scale = window.scale_factor().ok()?;
+    let size = window.outer_size().ok()?.to_logical::<f64>(scale);
+    Some((size.width, size.height))
 }
 
 /// Where a `width` x `height` (logical) window's top-left corner goes to
