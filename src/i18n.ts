@@ -20,6 +20,7 @@ const MAC = navigator.userAgent.includes("Mac");
 const zhHans = {
   // Capture overlay
   "hint.region": "单击菜单栏截整屏，单击窗口截窗口，或拖拽选择区域 · Esc 取消",
+  "region.pickFailed": "无法取得这个窗口的画面，请重新选择",
   "toolbar": "截图操作",
   "tools": "标注工具",
   "tool.line": "线条（L，按住 Shift 锁定 45°）",
@@ -81,6 +82,7 @@ type Dict = Record<Key, string>;
 
 const zhHant: Dict = {
   "hint.region": "按一下選單列擷取整個螢幕，按一下視窗擷取視窗，或拖曳選取區域 · Esc 取消",
+  "region.pickFailed": "無法取得這個視窗的畫面，請重新選取",
   "toolbar": "截圖操作",
   "tools": "標註工具",
   "tool.line": "線條（L，按住 Shift 鎖定 45°）",
@@ -137,6 +139,7 @@ const zhHant: Dict = {
 
 const en: Dict = {
   "hint.region": "Click the menu bar for the whole screen, a window for that window, or drag an area · Esc to cancel",
+  "region.pickFailed": "Couldn't get this window's picture. Please select again.",
   "toolbar": "Screenshot actions",
   "tools": "Annotation tools",
   "tool.line": "Line (L, hold Shift to snap to 45°)",
@@ -193,6 +196,7 @@ const en: Dict = {
 
 const fi: Dict = {
   "hint.region": "Napsauta valikkoriviä koko näyttöä varten, ikkunaa sitä varten tai valitse alue vetämällä · Esc peruuttaa",
+  "region.pickFailed": "Ikkunan kuvaa ei saatu. Valitse uudelleen.",
   "toolbar": "Kuvakaappauksen toiminnot",
   "tools": "Merkintätyökalut",
   "tool.line": "Viiva (L, Shift lukitsee 45°:n kulmiin)",
@@ -251,6 +255,7 @@ const fi: Dict = {
 
 const es: Dict = {
   "hint.region": "Haz clic en la barra de menús para la pantalla completa, en una ventana para esa ventana, o arrastra un área · Esc para cancelar",
+  "region.pickFailed": "No se pudo obtener la imagen de esta ventana. Vuelve a seleccionar.",
   "toolbar": "Acciones de captura",
   "tools": "Herramientas de anotación",
   "tool.line": "Línea (L, mantén Mayús para ajustar a 45°)",
