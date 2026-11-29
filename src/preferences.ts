@@ -1,5 +1,7 @@
 // The preferences window: shortcuts and interface language.
 import { invoke } from "@tauri-apps/api/core";
+import { LogicalSize, getCurrentWindow } from "@tauri-apps/api/window";
+import icon from "../src-tauri/icons/128x128@2x.png";
 import { LANGUAGES, initLanguage, t, type Key, type Lang, type Language } from "./i18n";
 
 interface Prefs {
@@ -91,6 +93,28 @@ function renderSaveDir(): void {
   saveDirEl.textContent = prefs.saveDir ? `\u200e${prefs.saveDir}` : t("prefs.saveLast");
   saveDirEl.title = prefs.saveDir ?? "";
   resetSaveDir.disabled = !prefs.saveDir;
+}
+
+/** Fit the window's height to the content, whenever the content's height
+ *  changes (first layout, another language), so it neither scrolls nor
+ *  leaves space below. The page never shows a scroll bar: one would take
+ *  width, wrap text, and change the very height being fitted. */
+function fitHeight(): void {
+  const fit = async () => {
+    const height = Math.ceil(document.body.getBoundingClientRect().height);
+    const missing = height - window.innerHeight;
+    if (Math.abs(missing) <= 1) return;
+    // Grow or shrink the window by what the page lacks or has spare.
+    // (Measured from the page itself: the window's own size may count
+    // its title bar.)
+    const win = getCurrentWindow();
+    const size = (await win.innerSize()).toLogical(await win.scaleFactor());
+    await win.setSize(new LogicalSize(size.width, size.height + missing));
+  };
+  const refit = () => void fit().catch((err) => console.error("zrop preferences:", err));
+  new ResizeObserver(refit).observe(document.body);
+  window.addEventListener("load", refit);
+  window.addEventListener("resize", refit);
 }
 
 function render(): void {
@@ -205,11 +229,15 @@ async function init(): Promise<void> {
     render();
   });
   fillLanguages(language.setting);
-  // Footer: "zrop 1.0 · © 2026 Zhou Yang", the same version About shows.
+  // "zrop 1.0" under the icon and the copyright at the bottom, as in About.
   const about = await invoke<{ version: string; copyright: string }>("app_about");
-  document.querySelector("#footer")!.textContent = `zrop ${about.version} · ${about.copyright}`;
+  document.querySelector("#app-name")!.textContent = `zrop ${about.version}`;
+  document.querySelector("#copyright")!.textContent = about.copyright;
+  document.querySelector<HTMLImageElement>("#icon")!.src = icon;
+  document.querySelector("#about")!.addEventListener("click", () => void invoke("app_open_about"));
   prefs = await invoke<Prefs>("prefs_get");
   render();
 }
 
+fitHeight();
 void init();

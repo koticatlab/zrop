@@ -73,6 +73,7 @@ const zhHans = {
   "prefs.resetSave": "恢复为上次使用的文件夹",
   "prefs.language": "语言",
   "prefs.followSystem": "跟随系统",
+  "prefs.about": "关于",
 };
 
 export type Key = keyof typeof zhHans;
@@ -131,6 +132,7 @@ const zhHant: Dict = {
   "prefs.resetSave": "恢復為上次使用的資料夾",
   "prefs.language": "語言",
   "prefs.followSystem": "跟隨系統",
+  "prefs.about": "關於",
 };
 
 const en: Dict = {
@@ -186,6 +188,7 @@ const en: Dict = {
   "prefs.resetSave": "Use the last folder used",
   "prefs.language": "Language",
   "prefs.followSystem": "Same as System",
+  "prefs.about": "About",
 };
 
 const fi: Dict = {
@@ -243,6 +246,7 @@ const fi: Dict = {
   "prefs.resetSave": "Käytä viimeksi käytettyä kansiota",
   "prefs.language": "Kieli",
   "prefs.followSystem": "Järjestelmän mukaan",
+  "prefs.about": "Tietoja",
 };
 
 const es: Dict = {
@@ -298,6 +302,7 @@ const es: Dict = {
   "prefs.resetSave": "Usar la última carpeta usada",
   "prefs.language": "Idioma",
   "prefs.followSystem": "Igual que el sistema",
+  "prefs.about": "Acerca de",
 };
 
 const DICTS: Record<Lang, Dict> = { "zh-Hans": zhHans, "zh-Hant": zhHant, en, fi, es };

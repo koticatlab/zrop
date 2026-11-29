@@ -10,6 +10,10 @@
 
   <body>
     <main>
+      <header>
+        <img id="icon" alt="" width="48" height="48" />
+        <h1 id="app-name"></h1>
+      </header>
       <section aria-labelledby="shortcuts-title">
         <h2 id="shortcuts-title" data-i18n="prefs.shortcuts"></h2>
         <div class="row" data-action="region">
@@ -42,6 +46,9 @@
         </div>
       </section>
     </main>
-    <footer id="footer"></footer>
+    <footer>
+      <button type="button" class="choose" id="about" data-i18n="prefs.about"></button>
+      <span id="copyright"></span>
+    </footer>
   </body>
 </html>

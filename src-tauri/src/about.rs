@@ -63,6 +63,12 @@ pub fn app_about(app: AppHandle) -> About {
     }
 }
 
+/// Open About from a page (the button in Preferences).
+#[tauri::command]
+pub fn app_open_about(app: AppHandle) {
+    open(&app);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -22,6 +22,10 @@
   }
 }
 
+html {
+  overflow: hidden; /* the window is fitted to the content */
+}
+
 html,
 body {
   margin: 0;
@@ -35,7 +39,25 @@ body {
 main {
   display: grid;
   gap: 18px;
-  padding: 20px 22px;
+  padding: 16px 22px 18px;
+}
+
+/* The app icon, rounded the way macOS rounds it in the Dock. */
+header {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+
+#icon {
+  border-radius: 22.5%;
+}
+
+h1 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 h2 {
@@ -125,6 +147,10 @@ button {
   visibility: hidden;
 }
 
+.message:empty {
+  display: none; /* no room kept for a message that is not there */
+}
+
 .message {
   min-height: 1.3em;
   margin: 2px 0 8px;
@@ -142,7 +168,7 @@ select {
   font: inherit;
 }
 
-section:last-child .row {
+section:last-of-type .row {
   margin-bottom: 6px;
 }
 
@@ -164,9 +190,17 @@ section:last-child .row {
 }
 
 footer {
-  padding: 0 22px 14px;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 22px 16px;
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+footer .choose {
+  font-size: 12px;
+  color: var(--fg);
 }
