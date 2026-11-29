@@ -8,9 +8,9 @@ export interface Point {
 }
 
 /** Pixels shown across (odd, so one sits in the middle). */
-const PIXELS = 11;
-/** The magnified view's size in CSS pixels: 12 per screen pixel. */
-const SIZE = 132;
+const PIXELS = 13;
+/** The magnified view's size in CSS pixels: 10 per screen pixel. */
+const SIZE = 130;
 /** Distance from the cursor, in CSS pixels. */
 const OFFSET = 10;
 
