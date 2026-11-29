@@ -285,9 +285,17 @@ function edgeAt(p: Point): string | null {
   const bottom = y + height;
   if (p.x < x - EDGE_REACH || p.x > right + EDGE_REACH) return null;
   if (p.y < y - EDGE_REACH || p.y > bottom + EDGE_REACH) return null;
-  const vertical = Math.abs(p.y - y) <= EDGE_REACH ? "n" : Math.abs(p.y - bottom) <= EDGE_REACH ? "s" : "";
-  const horizontal = Math.abs(p.x - x) <= EDGE_REACH ? "w" : Math.abs(p.x - right) <= EDGE_REACH ? "e" : "";
-  return vertical + horizontal || null;
+  return nearer(p.y, y, bottom, "n", "s") + nearer(p.x, x, right, "w", "e") || null;
+}
+
+/** Of two opposite edges at `low` and `high`, the one `at` is within reach
+ *  of, the nearer one when a narrow selection puts it within reach of both
+ *  ("" for neither). */
+function nearer(at: number, low: number, high: number, lowName: string, highName: string): string {
+  const toLow = Math.abs(at - low);
+  const toHigh = Math.abs(at - high);
+  if (Math.min(toLow, toHigh) > EDGE_REACH) return "";
+  return toHigh < toLow ? highName : lowName;
 }
 
 /** Show the resize cursor for edge `edge`, or none. */
