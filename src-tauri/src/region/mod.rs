@@ -474,6 +474,8 @@ pub fn serve_frame<R: Runtime>(
     };
     let mut builder = Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
+        // The frozen screen must never be kept in a disk cache.
+        .header(header::CACHE_CONTROL, "no-store")
         .header(header::VARY, "Origin");
     // Let the page read the bytes cross-origin: only its own origin, never "*".
     if let Some(origin) = origin {
