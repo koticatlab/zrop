@@ -610,6 +610,24 @@ pub fn region_lock(window: WebviewWindow, state: State<'_, Pending>) {
     }
 }
 
+/// The overlay that locked the capture gave its selection up with nothing
+/// drawn on it: any overlay may start a selection again.
+#[tauri::command]
+pub fn region_unlock(window: WebviewWindow, state: State<'_, Pending>) {
+    if let Some(session) = state.0.lock().unwrap().as_mut() {
+        unlock(session, window.label());
+    }
+}
+
+/// Clear the lock if `label`'s overlay holds it; another overlay's lock
+/// stays.
+fn unlock(session: &mut Session, label: &str) {
+    if session.locked_by.is_some() && session.locked_by == session.index_of(label) {
+        session.locked_by = None;
+        session.layer = None;
+    }
+}
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct PixelRect {
     x: u32,
@@ -1102,6 +1120,27 @@ mod tests {
         unpatch(&mut session);
         assert!(session.patch.is_none());
         assert_eq!(session.frames[0].image.get_pixel(10, 300).0, [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn only_the_locking_overlay_unlocks() {
+        let mut session = Session {
+            id: 3,
+            frames: Vec::new(),
+            windows: Vec::new(),
+            menu_bars: Vec::new(),
+            cursor_index: 0,
+            previous_app: None,
+            locked_by: Some(1),
+            layer: None,
+            patch: None,
+        };
+        unlock(&mut session, &overlay_label(3, 0));
+        assert_eq!(session.locked_by, Some(1));
+        unlock(&mut session, &overlay_label(4, 1)); // another capture
+        assert_eq!(session.locked_by, Some(1));
+        unlock(&mut session, &overlay_label(3, 1));
+        assert_eq!(session.locked_by, None);
     }
 
     #[test]

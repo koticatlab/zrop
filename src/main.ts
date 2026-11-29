@@ -365,7 +365,21 @@ function showToolbar(rect: Rect): void {
   toolbar.style.top = `${Math.max(GAP, top)}px`;
 }
 
+/** A selection given up with nothing drawn on it (a text started and
+ *  dropped, say) no longer pins the capture to this screen: release the
+ *  lock here and in Rust, and forget its undo history. */
+function release(): void {
+  if (shapes.length > 0 || editing) return;
+  history.length = 0;
+  future.length = 0;
+  picked = null;
+  if (!locked) return;
+  locked = false;
+  void invoke("region_unlock");
+}
+
 function clearSelection(): void {
+  release();
   showWindow(null);
   showEdge(null);
   anchor = null;
@@ -856,6 +870,7 @@ window.addEventListener("pointerdown", (e) => {
   // A press starts either a click (pick the window under the pointer) or a
   // drag (select an area); which one is known once the pointer moves.
   // Either way it replaces the current selection.
+  release();
   selected = null;
   showEdge(null);
   toolbar.hidden = true;
