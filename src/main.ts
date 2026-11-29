@@ -204,6 +204,12 @@ async function loadShot(info: FrameInfo): Promise<void> {
   shot.getContext("2d")!.putImageData(new ImageData(pixels, info.width, info.height), 0, 0);
 }
 
+/** Whether the last window pick (or putting the frame back) failed. Until
+ *  a pick succeeds, nothing can be exported: the frame Rust crops and the
+ *  shot on this page may show different things. */
+let pickFailed = false;
+const noticeEl = document.querySelector<HTMLDivElement>("#notice")!;
+
 /** Whether the frame shows a picked window drawn in by Rust. */
 let windowShown = false;
 /** Picks run one after another, so the frame shown is the last pick's. */
@@ -215,14 +221,25 @@ let windowPicks: Promise<void> = Promise.resolve();
  *  changes. */
 function showWindow(rect: Rect | null): void {
   const index = rect ? windowRects.indexOf(rect) : -1;
-  windowPicks = windowPicks
-    .then(async () => {
+  windowPicks = windowPicks.then(async () => {
+    try {
       const shown = await invoke<boolean>("region_window", { index: index >= 0 ? index : null });
       const changed = shown || windowShown;
       windowShown = shown;
       if (changed && frame) await loadShot(frame);
-    })
-    .catch((err) => console.error("zrop overlay:", err));
+      pickFailed = false;
+    } catch (err) {
+      console.error("zrop overlay:", err);
+      pickFailed = true;
+      // Rust's frame and this page's shot may no longer agree: fetch the
+      // frame again on the next pick, whatever it returns.
+      windowShown = true;
+      noticeEl.hidden = false;
+      // Give the selection up (which also asks Rust to put the frame back),
+      // unless annotations are on it; either way it cannot be exported.
+      if (selected && shapes.length === 0) clearSelection();
+    }
+  });
 }
 
 async function paintFrame(): Promise<void> {
@@ -783,6 +800,11 @@ async function finish(action: Action): Promise<void> {
     // A window picked just before must be in the frame, and drawn in the
     // shot the annotations read, before anything is exported.
     await windowPicks;
+    if (pickFailed || !selected) {
+      noticeEl.hidden = false;
+      done = false;
+      return;
+    }
     await uploadLayer(selected);
     await invoke("region_finish", { selection: selectionPayload(selected), action });
   } catch (err) {
@@ -806,6 +828,7 @@ function pointOf(e: PointerEvent): Point {
 
 window.addEventListener("pointerdown", (e) => {
   if (done || e.button !== 0) return;
+  noticeEl.hidden = true;
   if (toolbar.contains(e.target as Node)) return; // a toolbar click, not a new drag
   if (openMenus().length > 0) {
     closeMenus(); // a click outside an open dropdown just closes it
