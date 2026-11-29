@@ -48,8 +48,8 @@ strip = false
 dispatch2 = "0.3"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSResponder", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSWorkspace", "NSRunningApplication", "libc", "NSSavePanel", "NSPanel", "NSView", "objc2-uniform-type-identifiers", "NSApplication", "NSOpenPanel"] }
-objc2-core-foundation = { version = "0.3", features = ["CFArray", "CFCGTypes", "CFDictionary", "CFNumber", "CFString"] }
-objc2-core-graphics = { version = "0.3", features = ["CGEvent", "CGEventTypes", "CGEventSource", "CGDirectDisplay", "CGWindow", "CGGeometry"] }
+objc2-core-foundation = { version = "0.3", features = ["CFArray", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-graphics = { version = "0.3", features = ["CGEvent", "CGEventTypes", "CGEventSource", "CGDirectDisplay", "CGWindow", "CGGeometry", "CGImage", "CGDataProvider"] }
 objc2-foundation = { version = "0.3", features = ["NSData", "NSArray", "NSString", "NSURL"] }
 objc2-uniform-type-identifiers = { version = "0.3", features = ["UTType", "UTCoreTypes"] }
 

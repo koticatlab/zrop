@@ -106,6 +106,17 @@ struct Session {
     /// Annotations drawn on overlay `.0`, as an RGBA layer the size of the
     /// cropped selection in physical pixels.
     layer: Option<(usize, RgbaImage)>,
+    /// A picked window drawn into a frame in place of whatever covered it,
+    /// with the pixels it replaced, so picking something else can put them
+    /// back.
+    patch: Option<Patch>,
+}
+
+struct Patch {
+    frame: usize,
+    x: u32,
+    y: u32,
+    original: RgbaImage,
 }
 
 /// The app that had focus before the overlay (macOS process id).
@@ -150,6 +161,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         previous_app,
         locked_by: None,
         layer: None,
+        patch: None,
     });
 
     let handle = app.clone();
@@ -342,6 +354,14 @@ fn overlays(app: &AppHandle, session: u64) -> impl Iterator<Item = WebviewWindow
 /// fractions of it (`[left, top, right, bottom]`) and clipped to it.
 /// Fractions keep the page free of monitor units and scale factors.
 fn windows_on(frame: &Frame, windows: &[capture::WindowRect]) -> Vec<[f64; 4]> {
+    windows_on_indexed(frame, windows)
+        .into_iter()
+        .map(|(_, fractions)| fractions)
+        .collect()
+}
+
+/// [`windows_on`], with each window's index in `windows`.
+fn windows_on_indexed(frame: &Frame, windows: &[capture::WindowRect]) -> Vec<(usize, [f64; 4])> {
     let (fx, fy) = (f64::from(frame.x), f64::from(frame.y));
     let (fw, fh) = (f64::from(frame.width), f64::from(frame.height));
     if fw <= 0.0 || fh <= 0.0 {
@@ -349,14 +369,63 @@ fn windows_on(frame: &Frame, windows: &[capture::WindowRect]) -> Vec<[f64; 4]> {
     }
     windows
         .iter()
-        .filter_map(|w| {
+        .enumerate()
+        .filter_map(|(i, w)| {
             let left = ((w.x - fx) / fw).max(0.0);
             let top = ((w.y - fy) / fh).max(0.0);
             let right = ((w.x + w.width - fx) / fw).min(1.0);
             let bottom = ((w.y + w.height - fy) / fh).min(1.0);
-            (right > left && bottom > top).then_some([left, top, right, bottom])
+            (right > left && bottom > top).then_some((i, [left, top, right, bottom]))
         })
         .collect()
+}
+
+/// Window `w` clipped to `frame`'s monitor, in monitor units, and where
+/// that lands in the frame's pixels (`x, y, width, height`).
+fn window_in_frame(
+    frame: &Frame,
+    w: &capture::WindowRect,
+) -> Option<(capture::WindowRect, [u32; 4])> {
+    let (fx, fy) = (f64::from(frame.x), f64::from(frame.y));
+    let left = w.x.max(fx);
+    let top = w.y.max(fy);
+    let right = (w.x + w.width).min(fx + f64::from(frame.width));
+    let bottom = (w.y + w.height).min(fy + f64::from(frame.height));
+    if right <= left || bottom <= top {
+        return None;
+    }
+    let sx = f64::from(frame.image.width()) / f64::from(frame.width);
+    let sy = f64::from(frame.image.height()) / f64::from(frame.height);
+    let px = |v: f64, s: f64, max: u32| ((v * s).round().max(0.0) as u32).min(max);
+    let x0 = px(left - fx, sx, frame.image.width());
+    let y0 = px(top - fy, sy, frame.image.height());
+    let x1 = px(right - fx, sx, frame.image.width());
+    let y1 = px(bottom - fy, sy, frame.image.height());
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let clipped = capture::WindowRect {
+        id: w.id,
+        x: left,
+        y: top,
+        width: right - left,
+        height: bottom - top,
+    };
+    Some((clipped, [x0, y0, x1 - x0, y1 - y0]))
+}
+
+/// Put back the pixels a picked window replaced, if any.
+fn unpatch(session: &mut Session) {
+    if let Some(patch) = session.patch.take()
+        && let Some(frame) = session.frames.get_mut(patch.frame)
+    {
+        image::imageops::replace(
+            &mut frame.image,
+            &patch.original,
+            i64::from(patch.x),
+            i64::from(patch.y),
+        );
+    }
 }
 
 /// Origins the app's own pages are served from. In development the pages
@@ -571,6 +640,64 @@ pub fn region_pixel_rect(
         width,
         height,
     })
+}
+
+/// The calling overlay picked window `index` of its `windows` list, or
+/// nothing (`None`). A picked window is drawn into the frozen frame as it
+/// is, without the windows that covered part of it. Picking something else
+/// puts the frame back first; picking nothing puts back this overlay's own
+/// pick only. Returns whether this
+/// overlay's frame now has a window drawn in, so the page knows to fetch it
+/// again.
+#[tauri::command]
+pub fn region_window(
+    window: WebviewWindow,
+    state: State<'_, Pending>,
+    index: Option<usize>,
+) -> Result<bool, String> {
+    let mut guard = state.0.lock().unwrap();
+    let session = guard.as_mut().ok_or("no region capture in progress")?;
+    let frame_index = session
+        .index_of(window.label())
+        .ok_or("not an overlay of this capture")?;
+    let Some(index) = index else {
+        // Only this overlay's own pick: another screen may just have
+        // picked a window of its own.
+        if session
+            .patch
+            .as_ref()
+            .is_some_and(|p| p.frame == frame_index)
+        {
+            unpatch(session);
+        }
+        return Ok(false);
+    };
+    unpatch(session);
+    let frame = &session.frames[frame_index];
+    let Some(&(source, _)) = windows_on_indexed(frame, &session.windows).get(index) else {
+        return Ok(false);
+    };
+    let Some((clipped, [x, y, width, height])) = window_in_frame(frame, &session.windows[source])
+    else {
+        return Ok(false);
+    };
+    let Some(mut shown) = capture::window_and_below(clipped.id, clipped) else {
+        return Ok(false); // keep the frame as frozen
+    };
+    if shown.dimensions() != (width, height) {
+        shown =
+            image::imageops::resize(&shown, width, height, image::imageops::FilterType::Triangle);
+    }
+    let frame = &mut session.frames[frame_index];
+    let original = image::imageops::crop_imm(&frame.image, x, y, width, height).to_image();
+    image::imageops::replace(&mut frame.image, &shown, i64::from(x), i64::from(y));
+    session.patch = Some(Patch {
+        frame: frame_index,
+        x,
+        y,
+        original,
+    });
+    Ok(true)
 }
 
 /// Receive the annotation layer as raw RGBA (the request body), sized by the
@@ -894,6 +1021,7 @@ mod tests {
         let windows = [
             // Inside: a quarter-width window, top-left at the centre.
             WindowRect {
+                id: 0,
                 x: 1500.0,
                 y: 250.0,
                 width: 250.0,
@@ -901,6 +1029,7 @@ mod tests {
             },
             // Hanging off the left edge into the previous screen: clipped.
             WindowRect {
+                id: 0,
                 x: 900.0,
                 y: 0.0,
                 width: 200.0,
@@ -908,6 +1037,7 @@ mod tests {
             },
             // Entirely on another screen: left out.
             WindowRect {
+                id: 0,
                 x: 0.0,
                 y: 0.0,
                 width: 400.0,
@@ -919,6 +1049,59 @@ mod tests {
             vec![[0.5, 0.5, 0.75, 0.75], [0.0, 0.0, 0.1, 1.0]]
         );
         assert_eq!(pointer_fraction(&frame, 1250, 100), [0.25, 0.2]);
+    }
+
+    #[test]
+    fn a_picked_window_maps_to_frame_pixels_and_back() {
+        use capture::WindowRect;
+        // A Retina screen at (1000, 0), 1000 x 500 points, 2000 x 1000 px.
+        let frame = Frame {
+            image: RgbaImage::new(2000, 1000),
+            x: 1000,
+            y: 0,
+            width: 1000,
+            height: 500,
+        };
+        // Hanging off the left edge: clipped to the screen, then doubled.
+        let w = WindowRect {
+            id: 7,
+            x: 900.0,
+            y: 100.0,
+            width: 300.0,
+            height: 200.0,
+        };
+        let (clipped, px) = window_in_frame(&frame, &w).unwrap();
+        assert_eq!((clipped.id, clipped.x, clipped.width), (7, 1000.0, 200.0));
+        assert_eq!(px, [0, 200, 400, 400]);
+        // On another screen: nothing.
+        let away = WindowRect { x: 0.0, ..w };
+        assert!(window_in_frame(&frame, &away).is_none());
+
+        // Patching and un-patching restores the frozen pixels.
+        let mut session = Session {
+            id: 1,
+            frames: vec![frame],
+            windows: vec![w],
+            menu_bars: Vec::new(),
+            cursor_index: 0,
+            previous_app: None,
+            locked_by: None,
+            layer: None,
+            patch: None,
+        };
+        let image = &mut session.frames[0].image;
+        let original = image::imageops::crop_imm(image, 0, 200, 400, 400).to_image();
+        let shown = RgbaImage::from_pixel(400, 400, image::Rgba([255, 0, 0, 255]));
+        image::imageops::replace(image, &shown, 0, 200);
+        session.patch = Some(Patch {
+            frame: 0,
+            x: 0,
+            y: 200,
+            original,
+        });
+        unpatch(&mut session);
+        assert!(session.patch.is_none());
+        assert_eq!(session.frames[0].image.get_pixel(10, 300).0, [0, 0, 0, 0]);
     }
 
     #[test]
@@ -950,6 +1133,7 @@ mod tests {
         let bars = [
             // The main screen's notched bar: not this screen.
             WindowRect {
+                id: 0,
                 x: 0.0,
                 y: 0.0,
                 width: 1512.0,
@@ -957,6 +1141,7 @@ mod tests {
             },
             // This screen's bar.
             WindowRect {
+                id: 0,
                 x: 1512.0,
                 y: -200.0,
                 width: 1920.0,

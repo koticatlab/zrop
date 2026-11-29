@@ -42,6 +42,8 @@ pub struct Frame {
 /// A window's bounds, in the same units as [`Frame`]'s monitor bounds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WindowRect {
+    /// The system's id for the window, to capture it on its own.
+    pub id: u32,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -66,6 +68,7 @@ pub fn app_windows() -> Vec<WindowRect> {
         .filter(|w| w.pid().ok() != Some(std::process::id()))
         .filter_map(|w| {
             Some(WindowRect {
+                id: w.id().ok()?,
                 x: f64::from(w.x().ok()?),
                 y: f64::from(w.y().ok()?),
                 width: f64::from(w.width().ok()?),
@@ -77,6 +80,23 @@ pub fn app_windows() -> Vec<WindowRect> {
         .into_iter()
         .filter(|w| w.width >= MIN_WINDOW_SIDE && w.height >= MIN_WINDOW_SIDE)
         .collect()
+}
+
+/// What the screen would show in `rect` (monitor units) with every window
+/// above window `id` taken away: the window itself and what lies under it,
+/// at the screen's physical resolution. Used to capture a window that other
+/// windows partly cover. `None` where this is not available (only macOS
+/// does it for now); the caller then keeps the frozen frame as it is.
+pub fn window_and_below(id: u32, rect: WindowRect) -> Option<RgbaImage> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::window_and_below(id, rect)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, rect);
+        None
+    }
 }
 
 /// The menu bars along the top of the screens (macOS); none elsewhere.
