@@ -1,6 +1,6 @@
 // The preferences window: shortcuts and interface language.
 import { invoke } from "@tauri-apps/api/core";
-import { LogicalSize, getCurrentWindow } from "@tauri-apps/api/window";
+import { LogicalSize, PhysicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 import icon from "../src-tauri/icons/128x128@2x.png";
 import { LANGUAGES, initLanguage, t, type Key, type Lang, type Language } from "./i18n";
 
@@ -107,8 +107,13 @@ function fitHeight(): void {
     // Grow or shrink the window by what the page lacks or has spare.
     // (Measured from the page itself: the window's own size may count
     // its title bar.)
+    // Move by half of it as well, so the window stays centred where it
+    // was placed.
     const win = getCurrentWindow();
-    const size = (await win.innerSize()).toLogical(await win.scaleFactor());
+    const scale = await win.scaleFactor();
+    const size = (await win.innerSize()).toLogical(scale);
+    const at = await win.outerPosition();
+    await win.setPosition(new PhysicalPosition(at.x, Math.round(at.y - (missing * scale) / 2)));
     await win.setSize(new LogicalSize(size.width, size.height + missing));
   };
   const refit = () => void fit().catch((err) => console.error("zrop preferences:", err));
