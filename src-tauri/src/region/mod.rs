@@ -1185,6 +1185,19 @@ mod tests {
     }
 
     #[test]
+    fn at_150_percent_a_fractional_start_widens_the_crop() {
+        // x = 1, width 4 CSS px at 1.5x: pixels floor(1.5) = 1 to
+        // ceil(7.5) = 8, so 7 wide, not round(4 * 1.5) = 6. The overlay's
+        // size label (pixelSize in src/main.ts) rounds the same way.
+        let sel = Selection {
+            view_width: 1000.0,
+            view_height: 1000.0,
+            ..sel(1.0, 1.0, 4.0, 4.0)
+        };
+        assert_eq!(to_pixels(&sel, 1500, 1500), Some((1, 1, 7, 7)));
+    }
+
+    #[test]
     fn clamps_to_the_image() {
         assert_eq!(
             to_pixels(&sel(-5.0, 1300.0, 20.0, 100.0), 4112, 2658),
