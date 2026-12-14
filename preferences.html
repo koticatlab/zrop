@@ -14,6 +14,15 @@
         <img id="icon" alt="" width="48" height="48" />
         <h1 id="app-name"></h1>
       </header>
+      <section aria-labelledby="general-title">
+        <h2 id="general-title" data-i18n="prefs.general"></h2>
+        <div class="row">
+          <label class="label" for="launch-at-login" data-i18n="prefs.launchAtLogin"></label>
+          <input type="checkbox" id="launch-at-login" />
+        </div>
+        <p class="message" id="launch-message" role="status" aria-live="polite"></p>
+      </section>
+
       <section aria-labelledby="shortcuts-title">
         <h2 id="shortcuts-title" data-i18n="prefs.shortcuts"></h2>
         <div class="row" data-action="region">

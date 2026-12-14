@@ -1,7 +1,9 @@
-//! The preferences window: shortcuts and interface language.
+//! The preferences window: open at login, shortcuts, save folder and
+//! interface language.
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_autostart::ManagerExt;
 
 use crate::shortcut::{self, Bindings, Rejection};
 
@@ -55,6 +57,10 @@ pub struct Prefs {
     /// The folder chosen for saving, shown with `~` for home; `None` uses
     /// the last folder.
     pub save_dir: Option<String>,
+    /// Whether zrop opens when the user logs in. Read from the system each
+    /// time (on macOS a LaunchAgent), not kept in the settings, so it is
+    /// right even when the user removes it in System Settings.
+    pub launch_at_login: bool,
 }
 
 impl From<Bindings> for Prefs {
@@ -62,6 +68,7 @@ impl From<Bindings> for Prefs {
         Prefs {
             shortcut: b.capture.map(|s| s.into_string()).unwrap_or_default(),
             save_dir: None,
+            launch_at_login: false,
         }
     }
 }
@@ -73,6 +80,7 @@ fn snapshot(app: &AppHandle) -> Prefs {
         .save_dir
         .as_deref()
         .map(crate::output::display_path);
+    prefs.launch_at_login = app.autolaunch().is_enabled().unwrap_or(false);
     prefs
 }
 
@@ -121,6 +129,20 @@ pub fn prefs_reset_save_dir(app: AppHandle) -> Prefs {
 pub fn prefs_set_shortcut(app: AppHandle, accelerator: String) -> Result<Prefs, Rejection> {
     let shortcut = shortcut::parse(&accelerator)?;
     shortcut::set(&app, shortcut)?;
+    Ok(snapshot(&app))
+}
+
+/// Turn opening at login on or off. On failure returns why, and nothing
+/// changes.
+#[tauri::command]
+pub fn prefs_set_launch_at_login(app: AppHandle, enabled: bool) -> Result<Prefs, String> {
+    let autolaunch = app.autolaunch();
+    let changed = if enabled {
+        autolaunch.enable()
+    } else {
+        autolaunch.disable()
+    };
+    changed.map_err(|err| err.to_string())?;
     Ok(snapshot(&app))
 }
 
