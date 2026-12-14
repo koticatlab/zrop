@@ -1,6 +1,6 @@
 [package]
 name = "zrop"
-version = "1.0.0"
+version = "1.0.1"
 description = "Cross-platform screenshot tool"
 authors = ["Zhou Yang"]
 license = "MIT"
