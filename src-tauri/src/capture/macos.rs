@@ -73,7 +73,7 @@ pub fn window_and_below(id: u32, rect: super::WindowRect) -> Option<image::RgbaI
     for row in data.chunks_exact(stride).take(height) {
         rgba.extend_from_slice(&row[..width * 4]);
     }
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
     image::RgbaImage::from_raw(width as u32, height as u32, rgba)
