@@ -3,7 +3,6 @@
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_autostart::ManagerExt;
 
 use crate::shortcut::{self, Bindings, Rejection};
 
@@ -57,9 +56,8 @@ pub struct Prefs {
     /// The folder chosen for saving, shown with `~` for home; `None` uses
     /// the last folder.
     pub save_dir: Option<String>,
-    /// Whether zrop opens when the user logs in. Read from the system each
-    /// time (on macOS a LaunchAgent), not kept in the settings, so it is
-    /// right even when the user removes it in System Settings.
+    /// Whether zrop opens when the user logs in, as the system has it
+    /// (`login.rs`).
     pub launch_at_login: bool,
 }
 
@@ -80,7 +78,7 @@ fn snapshot(app: &AppHandle) -> Prefs {
         .save_dir
         .as_deref()
         .map(crate::output::display_path);
-    prefs.launch_at_login = app.autolaunch().is_enabled().unwrap_or(false);
+    prefs.launch_at_login = crate::login::is_enabled();
     prefs
 }
 
@@ -136,13 +134,7 @@ pub fn prefs_set_shortcut(app: AppHandle, accelerator: String) -> Result<Prefs, 
 /// changes.
 #[tauri::command]
 pub fn prefs_set_launch_at_login(app: AppHandle, enabled: bool) -> Result<Prefs, String> {
-    let autolaunch = app.autolaunch();
-    let changed = if enabled {
-        autolaunch.enable()
-    } else {
-        autolaunch.disable()
-    };
-    changed.map_err(|err| err.to_string())?;
+    crate::login::set(enabled)?;
     Ok(snapshot(&app))
 }
 

@@ -1,6 +1,7 @@
 mod about;
 mod capture;
 mod i18n;
+mod login;
 mod output;
 mod panel;
 mod prefs;
@@ -32,14 +33,6 @@ pub fn run() {
     // macOS uses the native save panel directly (output/save_dialog/macos.rs).
     #[cfg(not(target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_dialog::init());
-    // Open at login (Preferences). On macOS a LaunchAgent,
-    // ~/Library/LaunchAgents/com.koticatlab.zrop.plist, which needs no
-    // permission prompt.
-    let builder = builder.plugin(
-        tauri_plugin_autostart::Builder::new()
-            .app_name("com.koticatlab.zrop")
-            .build(),
-    );
     let app = builder
         .manage(region::Pending::default())
         .manage(toast::Current::default())
@@ -77,6 +70,8 @@ pub fn run() {
             // A menu bar app: no Dock icon, no app menu.
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            login::tidy();
 
             // Shortcuts first: the tray menu shows them.
             shortcut::install(app.handle())?;
