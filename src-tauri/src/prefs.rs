@@ -59,6 +59,9 @@ pub struct Prefs {
     /// Whether zrop opens when the user logs in, as the system has it
     /// (`login.rs`).
     pub launch_at_login: bool,
+    /// Whether the user has to allow zrop in System Settings before it can
+    /// open at login.
+    pub launch_needs_approval: bool,
 }
 
 impl From<Bindings> for Prefs {
@@ -67,6 +70,7 @@ impl From<Bindings> for Prefs {
             shortcut: b.capture.map(|s| s.into_string()).unwrap_or_default(),
             save_dir: None,
             launch_at_login: false,
+            launch_needs_approval: false,
         }
     }
 }
@@ -79,6 +83,7 @@ fn snapshot(app: &AppHandle) -> Prefs {
         .as_deref()
         .map(crate::output::display_path);
     prefs.launch_at_login = crate::login::is_enabled();
+    prefs.launch_needs_approval = crate::login::needs_approval();
     prefs
 }
 

@@ -44,7 +44,18 @@ pub fn is_enabled() -> bool {
         .unwrap_or(false)
 }
 
-/// Turn opening at login on or off. On failure returns why.
+/// Whether the user must allow zrop in the system's settings before it can
+/// open at login (macOS: turned off under Allow in the Background).
+pub fn needs_approval() -> bool {
+    #[cfg(target_os = "macos")]
+    return macos::needs_approval();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// Turn opening at login on or off. On failure returns why. When the user
+/// has to allow zrop first (`needs_approval`), turning it on opens the
+/// system's settings for them to do so.
 pub fn set(enabled: bool) -> Result<(), String> {
     let launcher = launcher()?;
     let changed = if enabled {
@@ -52,6 +63,11 @@ pub fn set(enabled: bool) -> Result<(), String> {
     } else {
         launcher.disable()
     };
+    #[cfg(target_os = "macos")]
+    if enabled && macos::needs_approval() {
+        macos::open_login_items();
+        return Ok(());
+    }
     match changed {
         // Turning off what is already off: Windows reports the missing
         // registry value; that is not a failure.

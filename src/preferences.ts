@@ -12,6 +12,8 @@ interface Prefs {
   saveDir: string | null;
   /** Whether zrop opens when the user logs in, as the system has it. */
   launchAtLogin: boolean;
+  /** Whether the user has to allow zrop in System Settings first. */
+  launchNeedsApproval: boolean;
 }
 
 /** The one shortcut row ("region": the capture shortcut). */
@@ -78,7 +80,7 @@ function acceleratorOf(e: KeyboardEvent): string | null {
 }
 
 const message = document.querySelector<HTMLParagraphElement>("#shortcut-message")!;
-let prefs: Prefs = { shortcut: "", saveDir: null, launchAtLogin: false };
+let prefs: Prefs = { shortcut: "", saveDir: null, launchAtLogin: false, launchNeedsApproval: false };
 /** The row being recorded into, if any. */
 let recording: HTMLElement | null = null;
 /** The message on show, kept so it can be re-translated. */
@@ -133,8 +135,21 @@ let launchError: string | null = null;
 
 function renderLaunch(): void {
   launchAtLogin.checked = prefs.launchAtLogin;
-  launchMessage.textContent = launchError === null ? "" : t("prefs.launchFailed") + launchError;
+  launchMessage.textContent =
+    launchError !== null
+      ? t("prefs.launchFailed") + launchError
+      : prefs.launchNeedsApproval
+        ? t("prefs.launchNeedsApproval")
+        : "";
 }
+
+// Coming back from System Settings: show what the user changed there.
+window.addEventListener("focus", () => {
+  void invoke<Prefs>("prefs_get").then((next) => {
+    prefs = next;
+    render();
+  });
+});
 
 launchAtLogin.addEventListener("change", async () => {
   try {

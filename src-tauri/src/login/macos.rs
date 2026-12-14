@@ -2,6 +2,7 @@
 
 use auto_launch::{AutoLaunch, AutoLaunchBuilder, MacOSLaunchMode};
 use objc2_foundation::{NSOperatingSystemVersion, NSProcessInfo};
+use smappservice_rs::{AppService, ServiceStatus, ServiceType};
 
 use super::NAME;
 
@@ -32,6 +33,22 @@ pub fn launcher(exe: &str) -> Result<AutoLaunch, String> {
         MacOSLaunchMode::LaunchAgent
     };
     build(exe, mode)
+}
+
+/// Whether zrop is registered but turned off by the user (in System
+/// Settings › General › Login Items, under Allow in the Background). It
+/// then still shows under Open at Login, but does not open, and only the
+/// user can turn it back on there: registering again does not.
+pub fn needs_approval() -> bool {
+    has_sm_app_service()
+        && AppService::new(ServiceType::MainApp).status() == ServiceStatus::RequiresApproval
+}
+
+/// Open System Settings at General › Login Items.
+pub fn open_login_items() {
+    if has_sm_app_service() {
+        AppService::open_system_settings_login_items();
+    }
 }
 
 /// zrop 1.0.1 used a LaunchAgent (~/Library/LaunchAgents/com.koticatlab.zrop.plist)
