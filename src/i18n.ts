@@ -78,6 +78,7 @@ const zhHans = {
   "prefs.general": "通用",
   "prefs.launchAtLogin": "登录时打开",
   "prefs.launchFailed": "无法更改登录时打开：",
+  "prefs.launchNeedsApproval": "需要在「系统设置 › 通用 › 登录项」里允许 zrop。",
 };
 
 export type Key = keyof typeof zhHans;
@@ -141,6 +142,7 @@ const zhHant: Dict = {
   "prefs.general": "一般",
   "prefs.launchAtLogin": "登入時開啟",
   "prefs.launchFailed": "無法更改登入時開啟：",
+  "prefs.launchNeedsApproval": "需要在「系統設定 › 一般 › 登入項目」中允許 zrop。",
 };
 
 const en: Dict = {
@@ -201,6 +203,7 @@ const en: Dict = {
   "prefs.general": "General",
   "prefs.launchAtLogin": "Open at login",
   "prefs.launchFailed": "Could not change Open at login: ",
+  "prefs.launchNeedsApproval": "Allow zrop in System Settings › General › Login Items.",
 };
 
 const fi: Dict = {
@@ -263,6 +266,7 @@ const fi: Dict = {
   "prefs.general": "Yleiset",
   "prefs.launchAtLogin": "Avaa kirjauduttaessa",
   "prefs.launchFailed": "Kirjautumisasetusta ei voitu muuttaa: ",
+  "prefs.launchNeedsApproval": "Salli zrop kohdassa Järjestelmäasetukset › Yleiset › Kirjautumiskohteet.",
 };
 
 const es: Dict = {
@@ -323,6 +327,7 @@ const es: Dict = {
   "prefs.general": "General",
   "prefs.launchAtLogin": "Abrir al iniciar sesión",
   "prefs.launchFailed": "No se pudo cambiar Abrir al iniciar sesión: ",
+  "prefs.launchNeedsApproval": "Permite zrop en Ajustes del Sistema › General › Ítems de inicio.",
 };
 
 const DICTS: Record<Lang, Dict> = { "zh-Hans": zhHans, "zh-Hant": zhHant, en, fi, es };

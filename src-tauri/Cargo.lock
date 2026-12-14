@@ -5940,6 +5940,7 @@ dependencies = [
  "objc2-uniform-type-identifiers",
  "serde",
  "serde_json",
+ "smappservice-rs",
  "sys-locale",
  "tauri",
  "tauri-build",
