@@ -75,6 +75,9 @@ const zhHans = {
   "prefs.language": "语言",
   "prefs.followSystem": "跟随系统",
   "prefs.about": "关于",
+  "prefs.general": "通用",
+  "prefs.launchAtLogin": "登录时打开",
+  "prefs.launchFailed": "无法更改登录时打开：",
 };
 
 export type Key = keyof typeof zhHans;
@@ -135,6 +138,9 @@ const zhHant: Dict = {
   "prefs.language": "語言",
   "prefs.followSystem": "跟隨系統",
   "prefs.about": "關於",
+  "prefs.general": "一般",
+  "prefs.launchAtLogin": "登入時開啟",
+  "prefs.launchFailed": "無法更改登入時開啟：",
 };
 
 const en: Dict = {
@@ -192,6 +198,9 @@ const en: Dict = {
   "prefs.language": "Language",
   "prefs.followSystem": "Same as System",
   "prefs.about": "About",
+  "prefs.general": "General",
+  "prefs.launchAtLogin": "Open at login",
+  "prefs.launchFailed": "Could not change Open at login: ",
 };
 
 const fi: Dict = {
@@ -251,6 +260,9 @@ const fi: Dict = {
   "prefs.language": "Kieli",
   "prefs.followSystem": "Järjestelmän mukaan",
   "prefs.about": "Tietoja",
+  "prefs.general": "Yleiset",
+  "prefs.launchAtLogin": "Avaa kirjauduttaessa",
+  "prefs.launchFailed": "Kirjautumisasetusta ei voitu muuttaa: ",
 };
 
 const es: Dict = {
@@ -308,6 +320,9 @@ const es: Dict = {
   "prefs.language": "Idioma",
   "prefs.followSystem": "Igual que el sistema",
   "prefs.about": "Acerca de",
+  "prefs.general": "General",
+  "prefs.launchAtLogin": "Abrir al iniciar sesión",
+  "prefs.launchFailed": "No se pudo cambiar Abrir al iniciar sesión: ",
 };
 
 const DICTS: Record<Lang, Dict> = { "zh-Hans": zhHans, "zh-Hant": zhHant, en, fi, es };

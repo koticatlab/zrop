@@ -158,6 +158,11 @@ button {
   color: var(--error);
 }
 
+input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 select {
   min-width: 160px;
   padding: 3px 6px;

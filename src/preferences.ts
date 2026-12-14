@@ -1,4 +1,5 @@
-// The preferences window: shortcuts and interface language.
+// The preferences window: open at login, shortcuts, save folder and
+// interface language.
 import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize, PhysicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 import icon from "../src-tauri/icons/128x128@2x.png";
@@ -9,6 +10,8 @@ interface Prefs {
   shortcut: string;
   /** The folder chosen for saving (with ~ for home); null uses the last. */
   saveDir: string | null;
+  /** Whether zrop opens when the user logs in, as the system has it. */
+  launchAtLogin: boolean;
 }
 
 /** The one shortcut row ("region": the capture shortcut). */
@@ -75,7 +78,7 @@ function acceleratorOf(e: KeyboardEvent): string | null {
 }
 
 const message = document.querySelector<HTMLParagraphElement>("#shortcut-message")!;
-let prefs: Prefs = { shortcut: "", saveDir: null };
+let prefs: Prefs = { shortcut: "", saveDir: null, launchAtLogin: false };
 /** The row being recorded into, if any. */
 let recording: HTMLElement | null = null;
 /** The message on show, kept so it can be re-translated. */
@@ -122,7 +125,30 @@ function fitHeight(): void {
   window.addEventListener("resize", refit);
 }
 
+const launchAtLogin = document.querySelector<HTMLInputElement>("#launch-at-login")!;
+const launchMessage = document.querySelector<HTMLParagraphElement>("#launch-message")!;
+/** Why the last change of "open at login" failed, kept so it can be
+ *  re-translated; null when it worked. */
+let launchError: string | null = null;
+
+function renderLaunch(): void {
+  launchAtLogin.checked = prefs.launchAtLogin;
+  launchMessage.textContent = launchError === null ? "" : t("prefs.launchFailed") + launchError;
+}
+
+launchAtLogin.addEventListener("change", async () => {
+  try {
+    prefs = await invoke<Prefs>("prefs_set_launch_at_login", { enabled: launchAtLogin.checked });
+    launchError = null;
+  } catch (err) {
+    launchError = String(err);
+    prefs = await invoke<Prefs>("prefs_get"); // show what the system has
+  }
+  render();
+});
+
 function render(): void {
+  renderLaunch();
   renderSaveDir();
   for (const row of document.querySelectorAll<HTMLElement>(".row[data-action]")) {
     const action = row.dataset.action as Action;

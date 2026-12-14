@@ -28,6 +28,7 @@ dirs = "7.0.0"
 image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
 tauri-plugin-global-shortcut = "2"
 sys-locale = "0.3"
+tauri-plugin-autostart = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

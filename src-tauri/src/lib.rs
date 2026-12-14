@@ -32,6 +32,14 @@ pub fn run() {
     // macOS uses the native save panel directly (output/save_dialog/macos.rs).
     #[cfg(not(target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_dialog::init());
+    // Open at login (Preferences). On macOS a LaunchAgent,
+    // ~/Library/LaunchAgents/com.koticatlab.zrop.plist, which needs no
+    // permission prompt.
+    let builder = builder.plugin(
+        tauri_plugin_autostart::Builder::new()
+            .app_name("com.koticatlab.zrop")
+            .build(),
+    );
     let app = builder
         .manage(region::Pending::default())
         .manage(toast::Current::default())
@@ -58,6 +66,7 @@ pub fn run() {
             prefs::prefs_pause_shortcuts,
             prefs::prefs_choose_save_dir,
             prefs::prefs_reset_save_dir,
+            prefs::prefs_set_launch_at_login,
             toast::toast_content,
             toast::toast_ready,
             toast::toast_close,
