@@ -7,11 +7,10 @@ export interface Point {
   y: number;
 }
 
-/** Pixels shown across. Even, so the pointer's pixel is the one just
- *  below-right of the middle. */
-const PIXELS = 8;
-/** The magnified view's size in CSS pixels: 16 per screen pixel. */
-const SIZE = 128;
+/** Pixels shown across (odd, so the pointer's pixel sits in the middle). */
+const PIXELS = 17;
+/** The magnified view's size in CSS pixels: 12 per screen pixel. */
+const SIZE = 204;
 /** Distance from the cursor, in CSS pixels. */
 const OFFSET = 10;
 
