@@ -1,16 +1,17 @@
 // A magnifier beside the cursor while choosing what to capture: the frozen
 // screen's physical pixels around the pointer, enlarged without smoothing,
-// on a pixel grid with the centre pixel marked.
+// on a pixel grid with the pointer's pixel marked.
 
 export interface Point {
   x: number;
   y: number;
 }
 
-/** Pixels shown across (odd, so one sits in the middle). */
-const PIXELS = 13;
-/** The magnified view's size in CSS pixels: 10 per screen pixel. */
-const SIZE = 130;
+/** Pixels shown across. Even, so the pointer's pixel is the one just
+ *  below-right of the middle. */
+const PIXELS = 8;
+/** The magnified view's size in CSS pixels: 16 per screen pixel. */
+const SIZE = 128;
 /** Distance from the cursor, in CSS pixels. */
 const OFFSET = 10;
 
@@ -55,7 +56,8 @@ export class Loupe {
     const ctx = this.view.getContext("2d")!;
     const w = this.view.width;
     const cell = w / PIXELS;
-    const half = (PIXELS - 1) / 2;
+    // Pixels shown before the pointer's own, to its left and above it.
+    const half = Math.floor(PIXELS / 2);
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#1e1e1e"; // shows beyond the screen edge
     ctx.fillRect(0, 0, w, w);
@@ -71,8 +73,8 @@ export class Loupe {
       ctx.fillRect(0, at, w, dpr);
     }
 
-    // A faint crosshair through the centre row and column, and a box
-    // around the centre pixel, dark under light so it shows on any colour.
+    // A faint crosshair through the pointer's row and column, and a box
+    // around the pointer's pixel, dark under light so it shows on any colour.
     const centre = half * cell;
     ctx.fillStyle = "rgb(59 130 246 / 0.18)";
     ctx.fillRect(0, centre, w, cell);
