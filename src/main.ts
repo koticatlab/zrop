@@ -26,7 +26,6 @@ import {
   hitTest,
   oppositePoint,
   reshaped,
-  shapeBounds,
   isTiny,
   PEN_MIN_STEP,
   loadStyle,
@@ -562,32 +561,21 @@ function checkpoint(snapshot: Shape[] = shapes.slice()): void {
   future.length = 0; // a new change ends the redo trail
 }
 
-/** Mark the picked annotation with a dashed box (on screen only; it is
- *  never part of the saved image). */
+/** Show the control points of the picked annotation, which resize it:
+ *  white dots with a dark rim (on screen only; never part of the saved
+ *  image). Freehand and text have none. */
 function drawPicked(ctx: CanvasRenderingContext2D, shape: Shape): void {
-  const b = shapeBounds(ctx, shape);
-  const pad = 4;
+  if (shape.tool === "pen" || shape.tool === "text") return;
   ctx.save();
   ctx.lineWidth = 1;
-  ctx.setLineDash([4, 3]);
-  // Dark under light, so the box shows on any background.
+  ctx.fillStyle = "#fff";
   ctx.strokeStyle = "rgb(0 0 0 / 0.6)";
-  ctx.strokeRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2);
-  ctx.lineDashOffset = 3.5;
-  ctx.strokeStyle = "#fff";
-  ctx.strokeRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2);
-  // The control points that resize it: white dots with a dark rim.
-  if (shape.tool !== "pen" && shape.tool !== "text") {
-    ctx.setLineDash([]);
-    ctx.fillStyle = "#fff";
-    ctx.strokeStyle = "rgb(0 0 0 / 0.6)";
-    for (const handle of handlesOf(shape)) {
-      const at = handlePoint(shape, handle);
-      ctx.beginPath();
-      ctx.arc(at.x, at.y, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
+  for (const handle of handlesOf(shape)) {
+    const at = handlePoint(shape, handle);
+    ctx.beginPath();
+    ctx.arc(at.x, at.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   }
   ctx.restore();
 }
