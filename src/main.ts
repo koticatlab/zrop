@@ -1186,19 +1186,22 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (!selected) return;
+  // A drag of an annotation holds its place in `shapes`, so keys that
+  // change the list do nothing until the drag ends.
+  const dragging = reshaping !== null || moving !== null;
   if ((e.key === "Backspace" || e.key === "Delete") && picked !== null) {
     e.preventDefault();
-    deletePicked();
+    if (!dragging) deletePicked();
     return;
   }
   const command = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
   if ((command && key === "z" && e.shiftKey) || (command && key === "y")) {
     e.preventDefault();
-    redo();
+    if (!dragging) redo();
   } else if (command && key === "z") {
     e.preventDefault();
-    undo();
+    if (!dragging) undo();
   } else if ((command && key === "c") || e.key === "Enter") {
     e.preventDefault();
     void finish("copy");
