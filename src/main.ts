@@ -592,16 +592,23 @@ function drawPicked(ctx: CanvasRenderingContext2D, shape: Shape): void {
   ctx.restore();
 }
 
-/** The picked annotation's control point under `p`, if any. */
+/** The picked annotation's control point under `p`, if any: the nearest
+ *  one, since on a small annotation their reaches overlap. */
 function handleAt(p: Point): { index: number; handle: Handle } | null {
   if (picked === null || picked === editing?.index) return null;
   const shape = shapes[picked];
   if (!shape || shape.tool === "pen" || shape.tool === "text") return null;
+  let nearest: Handle | null = null;
+  let best = HANDLE_REACH;
   for (const handle of handlesOf(shape)) {
     const at = handlePoint(shape, handle);
-    if (Math.hypot(p.x - at.x, p.y - at.y) <= HANDLE_REACH) return { index: picked, handle };
+    const distance = Math.hypot(p.x - at.x, p.y - at.y);
+    if (distance <= best) {
+      nearest = handle;
+      best = distance;
+    }
   }
-  return null;
+  return nearest ? { index: picked, handle: nearest } : null;
 }
 
 /** The diagonal resize cursor for dragging control point `h` of `shape`
