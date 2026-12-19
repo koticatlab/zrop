@@ -21,7 +21,11 @@ import {
   constrain,
   drawAll,
   drawShape,
+  handlePoint,
+  handlesOf,
   hitTest,
+  oppositePoint,
+  reshaped,
   shapeBounds,
   isTiny,
   PEN_MIN_STEP,
@@ -32,6 +36,7 @@ import {
   textFont,
   translate,
   type Backdrop,
+  type Handle,
   type PenShape,
   type Point,
   type Shape,
@@ -130,6 +135,20 @@ let moving: {
   before: Shape[];
   moved: boolean;
 } | null = null;
+/** A control point of the picked annotation being dragged to resize it. */
+let reshaping: {
+  index: number;
+  handle: Handle;
+  /** From the pointer to the control point when pressed, kept while
+   *  dragging so the point does not jump to the pointer. */
+  offset: Point;
+  original: StrokeShape;
+  /** `shapes` before the change, recorded for undo once it really moves. */
+  before: Shape[];
+  moved: boolean;
+} | null = null;
+/** How far from a control point (CSS px) a press still grabs it. */
+const HANDLE_REACH = 7;
 /** Pointer travel (CSS px) before a press on an annotation becomes a drag. */
 const DRAG_THRESHOLD = 3;
 /** The text being typed; null when not typing. */
@@ -557,7 +576,40 @@ function drawPicked(ctx: CanvasRenderingContext2D, shape: Shape): void {
   ctx.lineDashOffset = 3.5;
   ctx.strokeStyle = "#fff";
   ctx.strokeRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2);
+  // The control points that resize it: white dots with a dark rim.
+  if (shape.tool !== "pen" && shape.tool !== "text") {
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = "rgb(0 0 0 / 0.6)";
+    for (const handle of handlesOf(shape)) {
+      const at = handlePoint(shape, handle);
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
   ctx.restore();
+}
+
+/** The picked annotation's control point under `p`, if any. */
+function handleAt(p: Point): { index: number; handle: Handle } | null {
+  if (picked === null || picked === editing?.index) return null;
+  const shape = shapes[picked];
+  if (!shape || shape.tool === "pen" || shape.tool === "text") return null;
+  for (const handle of handlesOf(shape)) {
+    const at = handlePoint(shape, handle);
+    if (Math.hypot(p.x - at.x, p.y - at.y) <= HANDLE_REACH) return { index: picked, handle };
+  }
+  return null;
+}
+
+/** The diagonal resize cursor for dragging control point `h` of `shape`
+ *  (as a selection corner name for `showEdge`). */
+function handleCursor(shape: StrokeShape, h: Handle): string {
+  const at = handlePoint(shape, h);
+  const fixed = oppositePoint(shape, h);
+  return (at.x - fixed.x) * (at.y - fixed.y) >= 0 ? "nw" : "ne";
 }
 
 /** Delete the picked annotation (undoable). */
@@ -569,7 +621,7 @@ function deletePicked(): void {
   renderMarks();
 }
 
-/** Go back one step: an added, moved, edited or deleted annotation. */
+/** Go back one step: an added, moved, resized, edited or deleted annotation. */
 function undo(): void {
   commitText();
   picked = null;
@@ -852,6 +904,23 @@ window.addEventListener("pointerdown", (e) => {
     return;
   }
 
+  // Pressing a control point of the picked annotation resizes it.
+  const grabbed = selected ? handleAt(p) : null;
+  if (grabbed) {
+    e.preventDefault();
+    const original = shapes[grabbed.index] as StrokeShape;
+    const at = handlePoint(original, grabbed.handle);
+    reshaping = {
+      ...grabbed,
+      offset: { x: at.x - p.x, y: at.y - p.y },
+      original,
+      before: shapes.slice(),
+      moved: false,
+    };
+    document.documentElement.setPointerCapture?.(e.pointerId);
+    return;
+  }
+
   // Pressing on an existing annotation picks it up to move it (with any
   // tool, or none). A text tool click without dragging edits the text.
   if (selected && inside(selected, p)) {
@@ -942,6 +1011,18 @@ window.addEventListener("pointermove", (e) => {
     draw(selected);
     return;
   }
+  if (reshaping) {
+    const p = pointOf(e);
+    const to = { x: p.x + reshaping.offset.x, y: p.y + reshaping.offset.y };
+    const at = handlePoint(reshaping.original, reshaping.handle);
+    if (!reshaping.moved && Math.hypot(to.x - at.x, to.y - at.y) < 1) return;
+    if (!reshaping.moved) lock();
+    reshaping.moved = true;
+    shapes[reshaping.index] = settle(reshaped(reshaping.original, reshaping.handle, to));
+    showEdge(handleCursor(shapes[reshaping.index] as StrokeShape, reshaping.handle));
+    renderMarks();
+    return;
+  }
   if (moving) {
     const p = pointOf(e);
     const dx = p.x - moving.start.x;
@@ -956,8 +1037,11 @@ window.addEventListener("pointermove", (e) => {
   // Show that an annotation under the pointer can be moved, or that the
   // selection's edge can be dragged.
   if (selected && !anchor && !draft && !editing) {
-    document.body.classList.toggle("over-shape", shapeAt(pointOf(e)) !== null);
-    showEdge(edgeAt(pointOf(e)));
+    const handle = handleAt(pointOf(e));
+    document.body.classList.toggle("over-shape", !handle && shapeAt(pointOf(e)) !== null);
+    showEdge(
+      handle ? handleCursor(shapes[handle.index] as StrokeShape, handle.handle) : edgeAt(pointOf(e)),
+    );
   }
   if (draft) {
     const p = pointOf(e);
@@ -997,6 +1081,17 @@ window.addEventListener("pointerup", (e) => {
     }
     draw(selected);
     showToolbar(selected);
+    return;
+  }
+  if (reshaping) {
+    const { index, moved, before, original } = reshaping;
+    reshaping = null;
+    showEdge(null);
+    if (!moved) return;
+    // Squeezed too small to be deliberate: back to what it was.
+    if (isTiny(shapes[index] as StrokeShape)) shapes[index] = original;
+    else checkpoint(before);
+    renderMarks();
     return;
   }
   if (moving) {
