@@ -17,6 +17,10 @@ export interface Style {
   color: string;
   /** Stroke width in CSS pixels. */
   width: number;
+  /** Text font: a key of `FONTS`. */
+  font: FontId;
+  /** Text size in CSS pixels. */
+  size: number;
 }
 
 export interface StrokeShape {
@@ -44,18 +48,23 @@ export interface PenShape {
 
 export type Shape = StrokeShape | PenShape | TextShape;
 
-/** Text size follows the stroke width: 20, 28 and 36 px for thin, medium
- *  and thick. */
-export function fontSize(width: number): number {
-  return 12 + width * 4;
-}
-
 export const LINE_HEIGHT = 1.25;
-export const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif';
+
+/** The fonts text can use. Each lists a Latin face first and falls back to
+ *  one with Chinese characters. */
+export const FONTS = {
+  sans: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif',
+  serif: '"Times New Roman", "Songti SC", SimSun, serif',
+  mono: 'ui-monospace, Menlo, Consolas, "PingFang SC", monospace',
+};
+export type FontId = keyof typeof FONTS;
+export const FONT_IDS = Object.keys(FONTS) as FontId[];
+/** Text sizes, in CSS pixels. */
+export const SIZES = [16, 20, 28, 36, 48, 64];
 
 /** The CSS/canvas font for text drawn with `style`. */
 export function textFont(style: Style): string {
-  return `600 ${fontSize(style.width)}px ${FONT_FAMILY}`;
+  return `600 ${style.size}px ${FONTS[style.font]}`;
 }
 
 export const COLORS = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#007aff", "#000000", "#ffffff"];
@@ -63,14 +72,18 @@ export const COLORS = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#007aff", "#
 export const WIDTHS = [2, 4, 6];
 
 const STYLE_KEY = "zrop.annotate.style";
-const DEFAULT_STYLE: Style = { color: COLORS[0], width: WIDTHS[1] };
+const DEFAULT_STYLE: Style = { color: COLORS[0], width: WIDTHS[1], font: "sans", size: 28 };
 
-/** The colour and width used last time, so they carry over between captures. */
+/** The colour, width, font and size used last time, so they carry over
+ *  between captures. */
 export function loadStyle(): Style {
   try {
     const saved = JSON.parse(localStorage.getItem(STYLE_KEY) ?? "null") as Partial<Style> | null;
     if (saved && typeof saved.color === "string" && typeof saved.width === "number") {
-      return { color: saved.color, width: saved.width };
+      // Font and size came later; a style saved before them gets the defaults.
+      const font = FONT_IDS.find((id) => id === saved.font) ?? DEFAULT_STYLE.font;
+      const size = typeof saved.size === "number" ? saved.size : DEFAULT_STYLE.size;
+      return { color: saved.color, width: saved.width, font, size };
     }
   } catch {
     // Unreadable storage: fall back to the default.
@@ -150,7 +163,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape, backdrop?
     case "text": {
       ctx.font = textFont(shape.style);
       ctx.textBaseline = "top";
-      const size = fontSize(shape.style.width);
+      const size = shape.style.size;
       const step = size * LINE_HEIGHT;
       // A text field centres each line in its line box; match that, so the
       // text lands where it was typed.
@@ -228,7 +241,7 @@ export function textBounds(
   const lines = shape.text.split("\n");
   const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
   ctx.restore();
-  const height = lines.length * fontSize(shape.style.width) * LINE_HEIGHT;
+  const height = lines.length * shape.style.size * LINE_HEIGHT;
   return { x: shape.at.x, y: shape.at.y, width, height };
 }
 

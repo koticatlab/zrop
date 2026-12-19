@@ -13,10 +13,13 @@
 // which clears the selection on all the others.
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { initLanguage } from "./i18n";
+import { initLanguage, t } from "./i18n";
 import { Loupe } from "./loupe";
 import {
   COLORS,
+  FONT_IDS,
+  FONTS,
+  SIZES,
   WIDTHS,
   constrain,
   drawAll,
@@ -31,10 +34,10 @@ import {
   loadStyle,
   saveStyle,
   LINE_HEIGHT,
-  fontSize,
   textFont,
   translate,
   type Backdrop,
+  type FontId,
   type Handle,
   type PenShape,
   type Point,
@@ -96,6 +99,8 @@ const sizeEl = document.querySelector<HTMLSpanElement>("#size")!;
 const toolbar = document.querySelector<HTMLDivElement>("#toolbar")!;
 const colorsEl = document.querySelector<HTMLDivElement>("#colors")!;
 const widthsEl = document.querySelector<HTMLDivElement>("#widths")!;
+const fontsEl = document.querySelector<HTMLDivElement>("#fonts")!;
+const textSizesEl = document.querySelector<HTMLDivElement>("#text-sizes")!;
 const undoButton = toolbar.querySelector<HTMLButtonElement>('[data-command="undo"]')!;
 const redoButton = toolbar.querySelector<HTMLButtonElement>('[data-command="redo"]')!;
 
@@ -472,9 +477,21 @@ function setTool(next: Tool | null): void {
   }
   document.body.classList.toggle("annotating", tool !== null);
   document.body.classList.toggle("text-tool", tool === "text");
+  showTextControls();
 }
 
-/** Change the colour or width. While an existing text is being edited the
+/** Text has a font and a size instead of a width: while the text tool is
+ *  on or a text is being typed, the toolbar shows those dropdowns in place
+ *  of the width one. */
+function showTextControls(): void {
+  const text = tool === "text" || editing !== null;
+  if (document.body.classList.contains("text-style") === text) return;
+  document.body.classList.toggle("text-style", text);
+  // The toolbar's width changed: keep it in place under the selection.
+  if (selected && !toolbar.hidden) showToolbar(selected);
+}
+
+/** Change the colour, width, font or size. While an existing text is being edited the
  *  change applies to that text only; otherwise it is the style for new
  *  annotations, and is remembered. */
 function setStyle(next: Partial<Style>): void {
@@ -493,7 +510,7 @@ function setStyle(next: Partial<Style>): void {
   showStyle(style);
 }
 
-/** Show `s` in the colour and width dropdowns. */
+/** Show `s` in the colour, width, font and size dropdowns. */
 function showStyle(s: Style): void {
   for (const b of colorsEl.querySelectorAll<HTMLButtonElement>("[data-color]")) {
     b.setAttribute("aria-pressed", String(b.dataset.color === s.color));
@@ -501,12 +518,23 @@ function showStyle(s: Style): void {
   for (const b of widthsEl.querySelectorAll<HTMLButtonElement>("[data-width]")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.width) === s.width));
   }
+  for (const b of fontsEl.querySelectorAll<HTMLButtonElement>("[data-font]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.font === s.font));
+  }
+  for (const b of textSizesEl.querySelectorAll<HTMLButtonElement>("[data-size]")) {
+    b.setAttribute("aria-pressed", String(Number(b.dataset.size) === s.size));
+  }
+  const currentFont = toolbar.querySelector<HTMLSpanElement>(".current-font")!;
+  currentFont.dataset.i18n = `font.${s.font}`;
+  currentFont.textContent = t(`font.${s.font}`);
+  currentFont.style.fontFamily = FONTS[s.font];
+  toolbar.querySelector<HTMLSpanElement>(".current-size")!.textContent = String(s.size);
   toolbar.querySelector<HTMLSpanElement>(".current-color")!.style.background = s.color;
   // The width sample stays white: it shows thickness, not colour.
   toolbar.querySelector<HTMLSpanElement>(".current-width span")!.style.height = `${s.width}px`;
 }
 
-// ---- Dropdowns (colour, width)
+// ---- Dropdowns (colour, width, font, size)
 
 function openMenus(): HTMLElement[] {
   return [...toolbar.querySelectorAll<HTMLElement>(".dd-menu:not([hidden])")];
@@ -693,6 +721,7 @@ function startText(at: Point, index: number | null = null): void {
   document.body.append(field);
   editing = { at, field, style: textStyle, index };
   if (existing) showStyle(textStyle);
+  showTextControls();
   fitText(field);
   renderMarks(); // hide the original while its field is shown
   field.focus();
@@ -704,7 +733,7 @@ function styleField(field: HTMLTextAreaElement, s: Style): void {
     font: textFont(s),
     lineHeight: String(LINE_HEIGHT),
     color: s.color,
-    minHeight: `${fontSize(s.width) * LINE_HEIGHT}px`,
+    minHeight: `${s.size * LINE_HEIGHT}px`,
   });
   fitText(field);
 }
@@ -756,7 +785,10 @@ function commitText(): void {
   } else {
     const old = shapes[index] as TextShape;
     const changed =
-      text !== old.text || textStyle.color !== old.style.color || textStyle.width !== old.style.width;
+      text !== old.text ||
+      textStyle.color !== old.style.color ||
+      textStyle.font !== old.style.font ||
+      textStyle.size !== old.style.size;
     if (changed) checkpoint();
     if (!text) {
       shapes.splice(index, 1);
@@ -765,6 +797,7 @@ function commitText(): void {
     else if (changed) shapes[index] = settle(shape);
   }
   showStyle(style);
+  showTextControls();
   renderMarks();
 }
 
@@ -774,6 +807,7 @@ function discardText(): void {
   editing.field.remove();
   editing = null;
   showStyle(style);
+  showTextControls();
   renderMarks(); // an edited text reappears unchanged
 }
 
@@ -806,6 +840,23 @@ function buildStylePickers(): void {
     b.innerHTML = `<span class="width-sample" style="height:${width}px"></span><span data-i18n="${labels[i]}"></span>`;
     widthsEl.append(b);
   });
+  for (const font of FONT_IDS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "font";
+    b.dataset.font = font;
+    b.dataset.i18n = `font.${font}`;
+    b.style.fontFamily = FONTS[font];
+    fontsEl.append(b);
+  }
+  for (const size of SIZES) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "text-size";
+    b.dataset.size = String(size);
+    b.textContent = String(size);
+    textSizesEl.append(b);
+  }
   showStyle(style);
 }
 
@@ -1153,6 +1204,8 @@ toolbar.addEventListener("click", (e) => {
     setTool(tool === next ? null : next);
   } else if (button.dataset.color) setStyle({ color: button.dataset.color });
   else if (button.dataset.width) setStyle({ width: Number(button.dataset.width) });
+  else if (button.dataset.font) setStyle({ font: button.dataset.font as FontId });
+  else if (button.dataset.size) setStyle({ size: Number(button.dataset.size) });
   else if (button.dataset.command === "undo") undo();
   else if (button.dataset.command === "redo") redo();
 });

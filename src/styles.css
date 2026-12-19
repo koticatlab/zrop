@@ -273,6 +273,33 @@ body.selecting #hint {
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
 }
 
+/* Text has a font and a size where the other tools have a width. */
+#toolbar .text-only,
+body.text-style #toolbar .width-only {
+  display: none;
+}
+
+body.text-style #toolbar .text-only {
+  display: block;
+}
+
+#toolbar .current-font,
+#toolbar .current-size {
+  min-width: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#toolbar .font,
+#toolbar .text-size {
+  justify-content: flex-start;
+  padding: 6px 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 #toolbar .width {
   gap: 8px;
   justify-content: flex-start;
