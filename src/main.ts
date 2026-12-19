@@ -390,6 +390,8 @@ function pixelSize(rect: Rect): [number, number] {
 /** Put the toolbar under the selection's right edge, or wherever it fits. */
 function showToolbar(rect: Rect): void {
   toolbar.hidden = false;
+  // Measure it away from the screen edge, where it could be squeezed.
+  toolbar.style.left = "0px";
   const { width, height } = toolbar.getBoundingClientRect();
   const maxLeft = window.innerWidth - width - GAP;
   const left = Math.min(Math.max(GAP, rect.x + rect.width - width), maxLeft);
@@ -487,7 +489,12 @@ function showTextControls(): void {
   const text = tool === "text" || editing !== null;
   if (document.body.classList.contains("text-style") === text) return;
   document.body.classList.toggle("text-style", text);
-  // The toolbar's width changed: keep it in place under the selection.
+  placeToolbar();
+}
+
+/** The toolbar's width changed (other dropdowns, a longer font name):
+ *  place it again, so it stays under the selection and on screen. */
+function placeToolbar(): void {
   if (selected && !toolbar.hidden) showToolbar(selected);
 }
 
@@ -532,6 +539,7 @@ function showStyle(s: Style): void {
   toolbar.querySelector<HTMLSpanElement>(".current-color")!.style.background = s.color;
   // The width sample stays white: it shows thickness, not colour.
   toolbar.querySelector<HTMLSpanElement>(".current-width span")!.style.height = `${s.width}px`;
+  placeToolbar(); // a longer font name makes the toolbar wider
 }
 
 // ---- Dropdowns (colour, width, font, size)
