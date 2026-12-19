@@ -303,6 +303,51 @@ export function translate<S extends Shape>(shape: S, dx: number, dy: number): S 
   return { ...shape, from: move(shape.from), to: move(shape.to) };
 }
 
+/** A control point of a picked shape, by which of `from` and `to` gives
+ *  its x and which its y: a line's two ends, or a box's four corners. */
+export interface Handle {
+  x: "from" | "to";
+  y: "from" | "to";
+}
+
+/** The control points that resize `shape`; none for freehand and text. */
+export function handlesOf(shape: Shape): Handle[] {
+  if (shape.tool === "pen" || shape.tool === "text") return [];
+  if (shape.tool === "line" || shape.tool === "arrow") {
+    return [
+      { x: "from", y: "from" },
+      { x: "to", y: "to" },
+    ];
+  }
+  return [
+    { x: "from", y: "from" },
+    { x: "to", y: "from" },
+    { x: "from", y: "to" },
+    { x: "to", y: "to" },
+  ];
+}
+
+/** Where control point `h` of `shape` is. */
+export function handlePoint(shape: StrokeShape, h: Handle): Point {
+  return { x: shape[h.x].x, y: shape[h.y].y };
+}
+
+/** The point that stays put while `h` is dragged: the line's other end, or
+ *  the box's opposite corner. */
+export function oppositePoint(shape: StrokeShape, h: Handle): Point {
+  const other = (k: "from" | "to") => (k === "from" ? "to" : "from");
+  return handlePoint(shape, { x: other(h.x), y: other(h.y) });
+}
+
+/** `shape` with control point `h` moved to `p`. */
+export function reshaped<S extends StrokeShape>(shape: S, h: Handle, p: Point): S {
+  const from = { ...shape.from };
+  const to = { ...shape.to };
+  (h.x === "from" ? from : to).x = p.x;
+  (h.y === "from" ? from : to).y = p.y;
+  return { ...shape, from, to };
+}
+
 /** Pointer travel (CSS px) before a freehand stroke records another point. */
 export const PEN_MIN_STEP = 1.5;
 
